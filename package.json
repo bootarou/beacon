@@ -1,0 +1,60 @@
+{
+  "name": "@nftdrive/beacon-sdk",
+  "version": "1.0.0",
+  "description": "Beacon Protocol v1 SDK - canonical serialization, SHA3-256 hashing, Ed25519 (Symbol-compatible) signing and fully offline verification of Node Beacons.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "default": "./dist/esm/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "test/vectors",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && npm run build:esm && npm run build:cjs && npm run build:types && node scripts/fixup-dist.mjs",
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:types": "tsc -p tsconfig.types.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "vectors:generate": "npm run build && node scripts/generate-vectors.mjs",
+    "verify:all": "npm run typecheck && npm run test && npm run build",
+    "example:create": "npm run build && node examples/create-beacon.mjs",
+    "example:verify": "npm run build && node examples/verify-beacon.mjs"
+  },
+  "keywords": [
+    "beacon",
+    "symbol",
+    "catapult",
+    "ed25519",
+    "sha3",
+    "node-identity",
+    "offline-verification"
+  ],
+  "dependencies": {
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.9",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,143 @@
+/**
+ * Beacon SDK - Beacon Protocol v1.
+ *
+ * A dependency-light, transport-free implementation of the Beacon protocol:
+ * canonical binary serialization, SHA3-256 payload hashing, Symbol-compatible
+ * Ed25519 signing, and fully offline verification.
+ *
+ * The SDK is intentionally unaware of BNL, BEYOND, Electron, React, REST and
+ * any blockchain client. Fetching node data and submitting transactions belong
+ * to adapters built on top of this package.
+ */
+
+// --- errors ---------------------------------------------------------------
+export {
+  BeaconError,
+  BeaconErrorCode,
+  isBeaconError,
+  toValidationError,
+  type BeaconErrorDetails,
+  type BeaconValidationError,
+} from './errors.js';
+
+// --- protocol constants ---------------------------------------------------
+export {
+  BEACON_FILE_PROTOCOL,
+  BEACON_HASH_ALGORITHM,
+  BEACON_HEADER_SIZE,
+  BEACON_MAGIC,
+  BEACON_MAGIC_ASCII,
+  beaconMagicBytes,
+  BEACON_SIGNATURE_ALGORITHM,
+  BEACON_VERSION_V1,
+  ENDPOINT_LENGTH_SIZE,
+  HASH_SIZE,
+  MAGIC_SIZE,
+  MAX_ENDPOINT_BYTE_LENGTH,
+  MAX_PAYLOAD_SIZE,
+  MIN_ENDPOINT_BYTE_LENGTH,
+  MIN_PAYLOAD_SIZE,
+  OFFSET_BLOCK_HASH,
+  OFFSET_BLOCK_TIMESTAMP,
+  OFFSET_ENDPOINT,
+  OFFSET_ENDPOINT_LENGTH,
+  OFFSET_GENERATION_HASH,
+  OFFSET_HEIGHT,
+  OFFSET_MAGIC,
+  OFFSET_MAIN_PUBLIC_KEY,
+  OFFSET_TRANSPORT_PUBLIC_KEY,
+  OFFSET_VERSION,
+  PRIVATE_KEY_SIZE,
+  PUBLIC_KEY_SIZE,
+  SIGNATURE_SIZE,
+  SUPPORTED_BEACON_VERSIONS,
+  UINT16_MAX,
+  UINT64_MAX,
+  UINT64_SIZE,
+  VERSION_SIZE,
+} from './protocol/constants.js';
+
+// --- types ----------------------------------------------------------------
+export type {
+  BeaconFileV1,
+  BeaconPackageV1,
+  BeaconPayloadV1,
+  BeaconPayloadV1Input,
+  BeaconSigner,
+  BeaconValidationResult,
+} from './protocol/types.js';
+
+// --- serialization --------------------------------------------------------
+export {
+  serializeBeaconPayload,
+  serializeBeaconPayloadToHex,
+} from './protocol/serializer.js';
+export {
+  deserializeBeaconPayload,
+  deserializeBeaconPayloadFromHex,
+  readBeaconVersion,
+} from './protocol/deserializer.js';
+export {
+  assertValidBeaconPayload,
+  isValidBeaconPayload,
+  normalizeBeaconPayload,
+  normalizeEndpoint,
+  normalizeHash32,
+  normalizePublicKey,
+  normalizeSignatureHex,
+  normalizeUint64,
+} from './protocol/validator.js';
+
+// --- crypto ---------------------------------------------------------------
+export {
+  createBeaconHash,
+  createBeaconHashHex,
+  hashPayloadBytes,
+  sha3_256,
+  sha3_256Hex,
+} from './crypto/hash.js';
+export {
+  LocalBeaconSigner,
+  createPrivateKeySigner,
+  deriveTransportPublicKey,
+  isBeaconSigner,
+  signBeacon,
+  signBeaconToHex,
+} from './crypto/signer.js';
+export { verifyBeaconSignature, verifySignature } from './crypto/verify.js';
+
+// --- package --------------------------------------------------------------
+export {
+  createBeaconPackage,
+  prepareBeaconSigning,
+  type CreateBeaconPackageOptions,
+} from './package/create.js';
+export { beaconPackageFromParts, parseBeaconPackage } from './package/parse.js';
+export {
+  assertValidBeaconPackage,
+  compareReadablePayload,
+  validateBeaconPackage,
+  verifyBeacon,
+} from './package/validate.js';
+
+// --- file -----------------------------------------------------------------
+export {
+  encodeBeaconFile,
+  encodeBeaconFileJson,
+  type EncodeBeaconFileOptions,
+} from './file/encode.js';
+export {
+  decodeBeaconFile,
+  parseBeaconFileJson,
+  validateBeaconFile,
+  type DecodeBeaconFileOptions,
+} from './file/decode.js';
+
+// --- utilities ------------------------------------------------------------
+export { bytesToHex, hexToBytes, isHexString, normalizeHex } from './utils/hex.js';
+export { bytesEqual, readUint64LE, utf8Decode, utf8Encode, writeUint64LE } from './utils/bytes.js';
+
+// --- short aliases --------------------------------------------------------
+// Convenience names matching the SDK's public documentation.
+export { serializeBeaconPayload as serializeBeacon } from './protocol/serializer.js';
+export { deserializeBeaconPayload as deserializeBeacon } from './protocol/deserializer.js';

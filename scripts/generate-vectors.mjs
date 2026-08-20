@@ -1,0 +1,153 @@
+/**
+ * Regenerates test/vectors/beacon-v1.json from the built SDK.
+ *
+ * The generated file is committed and is treated as FIXED: the test-suite
+ * compares against it byte for byte, so any future change to the canonical
+ * format shows up as a failing test rather than a silently updated vector.
+ * Only run this when the protocol version is intentionally changed.
+ *
+ * Every key here is a throw-away test key. Never use them anywhere real.
+ *
+ * Usage: npm run vectors:generate
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  createBeaconPackage,
+  createPrivateKeySigner,
+  deriveTransportPublicKey,
+  encodeBeaconFile,
+} from '../dist/esm/index.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const outputPath = join(here, '..', 'test', 'vectors', 'beacon-v1.json');
+
+// --- fixed, publicly known TEST keys ---------------------------------------
+const TRANSPORT_PRIVATE_KEY = '0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0';
+const MAIN_PRIVATE_KEY = '1122334455667788990AABBCCDDEEFF01122334455667788990AABBCCDDEEFF0';
+
+const TRANSPORT_PUBLIC_KEY = deriveTransportPublicKey(TRANSPORT_PRIVATE_KEY);
+const MAIN_PUBLIC_KEY = deriveTransportPublicKey(MAIN_PRIVATE_KEY);
+
+// Symbol mainnet generation hash - a realistic, publicly known value.
+const GENERATION_HASH = '57F7DA205008026C776CB6AED843393F04CD458E0AA2D9F1D5F31A402072B2D6';
+const BLOCK_HASH = '6E9E8B2A1C4D5F70819293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8';
+
+const cases = [
+  {
+    name: 'primary',
+    description: 'Reference vector: FQDN endpoint, ordinary height and timestamp.',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 12345678n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 1234567890123n,
+      endpoint: 'node.example.com:7900',
+    },
+  },
+  {
+    name: 'ipv4-endpoint',
+    description: 'IPv4 literal endpoint.',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 1n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 0n,
+      endpoint: '203.0.113.10:7900',
+    },
+  },
+  {
+    name: 'ipv6-endpoint',
+    description: 'Bracketed IPv6 literal endpoint.',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 999999999n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 1700000000000n,
+      endpoint: '[2001:db8::1]:7900',
+    },
+  },
+  {
+    name: 'uint64-max',
+    description: 'Boundary vector: both uint64 fields at 2^64-1, 1-byte endpoint.',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 18446744073709551615n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 18446744073709551615n,
+      endpoint: 'a',
+    },
+  },
+  {
+    name: 'multibyte-endpoint',
+    description:
+      'Non-ASCII endpoint: endpointLength counts UTF-8 bytes (22), not characters (16).',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 42n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 42n,
+      endpoint: 'ノード.example:7900',
+    },
+  },
+];
+
+const signer = createPrivateKeySigner(TRANSPORT_PRIVATE_KEY);
+
+const vectors = {
+  protocol: 'BNL_BEACON',
+  protocolVersion: 1,
+  magic: 'BNLB',
+  hashAlgorithm: 'SHA3-256',
+  signatureAlgorithm: 'Ed25519 (RFC 8032, SHA-512) - Symbol/Catapult compatible',
+  signedData: 'SHA3-256 of the canonical payload binary (32 bytes)',
+  warning: 'TEST KEYS ONLY. These private keys are public; never use them for anything real.',
+  keys: {
+    transportPrivateKey: TRANSPORT_PRIVATE_KEY,
+    transportPublicKey: TRANSPORT_PUBLIC_KEY,
+    mainPrivateKey: MAIN_PRIVATE_KEY,
+    mainPublicKey: MAIN_PUBLIC_KEY,
+  },
+  cases: [],
+};
+
+for (const testCase of cases) {
+  const pkg = await createBeaconPackage(testCase.payload, signer);
+  vectors.cases.push({
+    name: testCase.name,
+    description: testCase.description,
+    payload: {
+      generationHash: testCase.payload.generationHash,
+      transportPublicKey: testCase.payload.transportPublicKey,
+      mainPublicKey: testCase.payload.mainPublicKey,
+      height: testCase.payload.height.toString(),
+      blockHash: testCase.payload.blockHash,
+      blockTimestamp: testCase.payload.blockTimestamp.toString(),
+      endpoint: testCase.payload.endpoint,
+    },
+    endpointByteLength: Buffer.byteLength(testCase.payload.endpoint, 'utf8'),
+    payloadByteLength: pkg.payloadHex.length / 2,
+    expected: {
+      payloadHex: pkg.payloadHex,
+      payloadHash: pkg.payloadHash,
+      signature: pkg.signature,
+    },
+    beaconFile: encodeBeaconFile(pkg),
+  });
+}
+
+mkdirSync(dirname(outputPath), { recursive: true });
+writeFileSync(outputPath, `${JSON.stringify(vectors, null, 2)}\n`, 'utf8');
+console.log(`wrote ${vectors.cases.length} vectors to ${outputPath}`);
