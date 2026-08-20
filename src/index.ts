@@ -1,9 +1,10 @@
 /**
  * Beacon SDK - Beacon Protocol v1.
  *
- * A dependency-light, transport-free implementation of the Beacon protocol:
- * canonical binary serialization, SHA3-256 payload hashing, Symbol-compatible
- * Ed25519 signing, and fully offline verification.
+ * A transport-free implementation of the Beacon protocol: canonical binary
+ * serialization, SHA3-256 payload hashing, transport-key signing and
+ * verification performed by the official `symbol-sdk`, and fully offline
+ * verification.
  *
  * The SDK is intentionally unaware of BNL, BEYOND, Electron, React, REST and
  * any blockchain client. Fetching node data and submitting transactions belong
@@ -118,12 +119,21 @@ export {
 } from './crypto/hash.js';
 export {
   LocalBeaconSigner,
+  SymbolSdkBeaconSigner,
   createPrivateKeySigner,
   deriveTransportPublicKey,
   isBeaconSigner,
   signBeacon,
   signBeaconToHex,
 } from './crypto/signer.js';
+export {
+  SYMBOL_PRIVATE_KEY_SIZE,
+  SYMBOL_PUBLIC_KEY_SIZE,
+  SYMBOL_SIGNATURE_SIZE,
+  symbolDerivePublicKey,
+  symbolSign,
+  symbolVerify,
+} from './crypto/symbol-crypto.js';
 export { verifyBeaconSignature, verifySignature } from './crypto/verify.js';
 
 // --- package --------------------------------------------------------------

@@ -1,17 +1,15 @@
 {
   "name": "@nftdrive/beacon-sdk",
   "version": "1.0.0",
-  "description": "Beacon Protocol v1 SDK - canonical serialization, SHA3-256 hashing, Ed25519 (Symbol-compatible) signing and fully offline verification of Node Beacons.",
+  "description": "Beacon Protocol v1 SDK - canonical serialization, SHA3-256 hashing, symbol-sdk (Symbol/Catapult) transport-key signing and fully offline verification. ESM only.",
   "license": "UNLICENSED",
   "type": "module",
-  "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
       "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js",
       "default": "./dist/esm/index.js"
     },
     "./package.json": "./package.json"
@@ -28,9 +26,8 @@
   },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "npm run clean && npm run build:esm && npm run build:cjs && npm run build:types && node scripts/fixup-dist.mjs",
+    "build": "npm run clean && npm run build:esm && npm run build:types && node scripts/fixup-dist.mjs",
     "build:esm": "tsc -p tsconfig.esm.json",
-    "build:cjs": "tsc -p tsconfig.cjs.json",
     "build:types": "tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
@@ -50,12 +47,15 @@
     "offline-verification"
   ],
   "dependencies": {
-    "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0"
   },
   "devDependencies": {
     "@types/node": "^20.19.9",
+    "symbol-sdk": "^3.3.2",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
+  },
+  "peerDependencies": {
+    "symbol-sdk": "^3.3.2"
   }
 }

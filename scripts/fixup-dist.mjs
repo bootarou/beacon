@@ -1,12 +1,13 @@
-// Emits the per-directory package.json markers that let Node treat
-// dist/esm as ESM and dist/cjs as CommonJS regardless of the root "type" field.
+// Emits the per-directory package.json marker that pins dist/esm as ESM,
+// independently of the root "type" field.
+//
+// This package is ESM only: symbol-sdk, the reference implementation for
+// transport-key cryptography, ships ESM only and cannot be require()d from
+// CommonJS on Node < 22.12.
 import { writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-const targets = [
-  ['dist/esm', { type: 'module' }],
-  ['dist/cjs', { type: 'commonjs' }],
-];
+const targets = [['dist/esm', { type: 'module' }]];
 
 for (const [dir, content] of targets) {
   if (!existsSync(dir)) {
@@ -15,4 +16,4 @@ for (const [dir, content] of targets) {
   writeFileSync(join(dir, 'package.json'), `${JSON.stringify(content, null, 2)}\n`);
 }
 
-console.log('dist fixup: wrote dist/esm/package.json and dist/cjs/package.json');
+console.log('dist fixup: wrote dist/esm/package.json');

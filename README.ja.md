@@ -76,14 +76,24 @@ Beacon Package
 npm install @nftdrive/beacon-sdk
 ```
 
-ESM / CommonJS の両ビルドと完全な型定義を同梱しています。
+**ESM 専用**です。完全な型定義を同梱しています。
 
 ```ts
-import { createBeaconPackage } from '@nftdrive/beacon-sdk';       // ESM
-const { createBeaconPackage } = require('@nftdrive/beacon-sdk');  // CommonJS
+import { createBeaconPackage } from '@nftdrive/beacon-sdk';
 ```
 
-実行時依存は [`@noble/curves`](https://github.com/paulmillr/noble-curves) と
+CommonJS ビルドはありません。Transport Key の暗号処理を委譲している
+[`symbol-sdk`](https://www.npmjs.com/package/symbol-sdk) が ESM 専用で、
+Node 22.12 未満では `require()` できないためです — CJS ビルドを残すと、この
+パッケージが提供する同期 API での検証が成立しません。CommonJS から使う場合は
+動的 `import()` を使うか、`require()` で ESM を読める Node 22.12 以降を使用して
+ください。
+
+`symbol-sdk` は **peerDependency** です（npm 7 以降は自動インストールされます）。
+通常の dependency にしていないのは、symbol-sdk が引き込む `bitcore-lib` が
+「複数インスタンスを検出すると throw する」実装だからです — BNL / BEYOND のように
+アプリ側も symbol-sdk に直接依存する場合、コピーを 1 つに統一する必要があります。
+通常の dependency は SHA3-256 用の
 [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) のみです
 （[Crypto について](#crypto-について)を参照）。
 
@@ -159,7 +169,9 @@ import {
   encodeBeaconFileJson,
 } from '@nftdrive/beacon-sdk';
 
-const signer = createPrivateKeySigner(transportPrivateKey); // SDK は鍵を保存しません
+// Symbol ベースの Signer。symbol-bootstrap がノード用に書き出す 32 byte の
+// Transport Key をそのまま渡せます。SDK は鍵を保存もログ出力もしません。
+const signer = createPrivateKeySigner(transportPrivateKey);
 
 const beacon = await createBeaconPackage(
   {
@@ -190,8 +202,10 @@ freeze されています。
 
 ### 外部 Signer / ハードウェア Signer
 
-`BeaconSigner` を実装したオブジェクトであれば何でも利用できます。SDK が秘密鍵
-そのものを必要とすることはありません。
+`createPrivateKeySigner` は標準実装である `SymbolSdkBeaconSigner` を返します。
+これも `BeaconSigner` interface 越しにしか使われないため、Node-local / Remote /
+Hardware signer など、interface を実装したオブジェクトであれば何でも差し替え可能
+です。SDK が秘密鍵そのものを必要とすることはありません。
 
 ```ts
 interface BeaconSigner {
@@ -300,8 +314,12 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
 **Hashing** — `createBeaconHash`、`createBeaconHashHex`、`hashPayloadBytes`、
 `sha3_256`、`sha3_256Hex`
 
-**Signing** — `createPrivateKeySigner`、`LocalBeaconSigner`、
+**Signing** — `createPrivateKeySigner`、`SymbolSdkBeaconSigner`、
 `deriveTransportPublicKey`、`signBeacon`、`signBeaconToHex`、`isBeaconSigner`
+（`LocalBeaconSigner` は別名として維持）
+
+**Symbol crypto** — `symbolDerivePublicKey`、`symbolSign`、`symbolVerify`、
+`SYMBOL_PRIVATE_KEY_SIZE`、`SYMBOL_PUBLIC_KEY_SIZE`、`SYMBOL_SIGNATURE_SIZE`
 
 **Verification** — `verifyBeaconSignature`、`verifySignature`
 
@@ -338,27 +356,41 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
 | 用途 | アルゴリズム | ライブラリ |
 | --- | --- | --- |
 | Payload Hash | SHA3-256 (FIPS 202) | `@noble/hashes/sha3` |
-| Signature | Ed25519 (RFC 8032, SHA-512) | `@noble/curves/ed25519` |
+| Transport Key の導出・署名・検証 | Ed25519 (RFC 8032, SHA-512) | `symbol-sdk`（`KeyPair` / `Verifier`） |
 
-Symbol/Catapult は標準 Ed25519 で署名し SHA3-256 でハッシュするため、Symbol の
-Key Pair をそのまま使用できます。テストでこれを固定しています。Symbol 公式テスト鍵
-`575DBB…04CED` は `2E8341…6EC6F` を導出し、RFC 8032 のテスト鍵は RFC 記載の公開鍵を
-導出します。
+**Beacon の Transport 署名は `symbol-sdk` の Key Pair 署名・検証をそのまま使用し、
+Symbol/Catapult の Node Transport Key との互換性を構造的に保証します。** 本 SDK は
+独自の Ed25519 実装を持たず、Symbol の判定に独自の検証ポリシーを重ねません。署名が
+有効かどうかは Symbol 側の判断です。該当処理は
+[`src/crypto/symbol-crypto.ts`](src/crypto/symbol-crypto.ts) の 1 ファイルに集約し、
+`PrivateKey`・`PublicKey`・`Signature`・`KeyPair`・`Verifier` を使用しています。
 
-これらのライブラリを選んだ理由: 監査済みであること、依存がないこと
-（`@noble/curves` は `@noble/hashes` のみを参照）、ESM と CJS の両方を提供すること、
-Node・Electron・ブラウザで同一に動作すること、そして必要な 2 つのプリミティブだけを
-公開していること（鍵管理もアドレス形式もノードクライアントも含まない）。
-`symbol-sdk` は採用していません。WASM バイナリ、mnemonic ライブラリ、REST
-クライアントを引き込むことになり、それらを一切持たないことが目的である本パッケージと
-相反するためです。NIS1 の Keccak ベースの方式は意図的にサポートしていません。
+相互互換性は、`symbol-sdk` を独立した実装として直接呼び出すテスト
+[`test/symbol-interop.test.ts`](test/symbol-interop.test.ts) で検証しています。
+同一秘密鍵からの公開鍵一致、`symbol-sdk` 生成署名の Beacon API での検証成功、
+Beacon API 生成署名の `symbol-sdk` での検証成功かつバイト列完全一致、
+symbol-bootstrap 形式 Transport Key の受理を確認します。Symbol 公式テスト鍵
+`575DBB…04CED` → `2E8341…6EC6F` の導出も固定しています。
+
+SHA3-256 は `@noble/hashes` のまま残しました。Symbol 固有ではなく Protocol 側の
+関心事であること、監査済みかつ依存を持たないこと、そして固定済み payloadHash を
+動かさないためです。SHA3-256 は Keccak-256 ではない点に注意してください —
+`SHA3-256("") = A7FFC6F8…8434A` であるのに対し、空文字列の Keccak-256 は
+`C5D24601…` です。NIS1 の Keccak ベースの署名方式は意図的にサポートしていません。
+
+`symbol-sdk` に依存することの影響として、統合前に把握しておくべき点が 2 つあります。
+
+- **ESM 専用**であること。本パッケージが ESM 専用になった理由です（[インストール](#インストール)参照）
+- Beacon が使用しない `bitcore-mnemonic` → `bitcore-lib` → `elliptic` を引き込み、
+  `npm audit` がその sub-tree に対する脆弱性を報告すること。署名処理そのものは
+  `symbol-crypto-wasm-node`（WebAssembly 不可の環境では tweetnacl フォールバック）です
 
 ---
 
 ## テスト
 
 ```bash
-npm test          # vitest、156 tests
+npm test          # vitest、176 tests
 npm run typecheck # src / test / scripts に対する tsc --noEmit
 npm run build     # dist/esm + dist/cjs + dist/types
 npm run verify:all
@@ -379,6 +411,7 @@ npm run verify:all
 - Port の境界値。port 0 を拒否することを含む
 - `apiScheme` の大文字小文字、拒否すべき scheme 全般、バイナリ上の未知 scheme code
 - Symbol および RFC 8032 の鍵導出 Vector
+- `symbol-sdk` を直接使用した相互互換性（[Crypto について](#crypto-について)参照）
 
 ### Test Vector
 
@@ -413,9 +446,10 @@ BNL は Beacon の **生成側** です。接続ポイント:
    （`/chain/info`、`/blocks/{height}`、`/node/info`）し、`host`・`p2pPort`・
    `apiPort`・`apiScheme` をノード設定から読み取る。これは BNL 側のアダプタの
    担当であり、この SDK は行いません。
-2. ノードの Transport Key を `BeaconSigner` でラップする。`createPrivateKeySigner`
-   を使うか、BNL の鍵ストアを背後に持つ独自実装を用意する。SDK は鍵を永続化も
-   ログ出力もしません。
+2. ノードの Transport Key を `BeaconSigner` でラップする。symbol-bootstrap が
+   `addresses.yml` に書き出す 32 byte の鍵（HEX 文字列でも生バイトでも可）を
+   `createPrivateKeySigner` に渡すか、BNL の鍵ストアを背後に持つ独自実装を用意する。
+   SDK は鍵を永続化もログ出力もしません。
 3. `createBeaconPackage(payload, signer)` を呼び、`encodeBeaconFileJson` で出力する。
 
 このリポジトリは BNL について何も知りませんし、BNL へコードをコピーする必要も

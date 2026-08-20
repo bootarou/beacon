@@ -1,7 +1,7 @@
 # Beacon Protocol v1 — Specification
 
-Status: **Final for v1**
-Document version: 1.2.0
+Status: **Final for v1** (Symbol SDK interoperability gate of §6.2 passed)
+Document version: 1.3.0
 Applies to: `@nftdrive/beacon-sdk` 1.x
 
 This document is the normative specification of the Beacon canonical binary
@@ -25,6 +25,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are used in the RFC 2119 sense.
 > - **1.2.0** - added `apiScheme`. Knowing `host:apiPort` is not enough to reach
 >   a REST API: a verifier still has to choose between `http` and `https`, and
 >   choosing wrong is a mismatch the Beacon can simply prevent by stating it.
+> - **1.3.0** - no format change. The reference implementation's transport-key
+>   cryptography moved to the official `symbol-sdk`, and §6.1 was added to
+>   separate the protocol's algorithm from that implementation. Signatures are
+>   byte-identical, so every test vector is unchanged.
 
 ---
 
@@ -72,7 +76,7 @@ block it reports exists. Those are online checks, out of scope for v1 (§12).
 | Magic | ASCII `BNLB` = `42 4E 4C 42` |
 | Version | `0x01` |
 | Hash algorithm | SHA3-256 (FIPS 202) |
-| Signature algorithm | Ed25519 (RFC 8032, SHA-512) |
+| Signature algorithm | Ed25519 (RFC 8032, SHA-512), as used by Symbol/Catapult |
 | Hash / public key size | 32 bytes |
 | Signature size | 64 bytes |
 | Host length prefix | uint16, little-endian, UTF-8 **byte** count |
@@ -290,18 +294,56 @@ payload
   `SHA3-256("") = A7FFC6F8BF1ED76651C14756A061D662F580FF4DE43B49FA82D80A4B80F8434A`.
 * The signature is computed over the 32-byte payload hash — **not** over the
   payload bytes, and not over a hex rendering of the hash.
-* The signing key is the node's **transport private key**. The corresponding
-  public key MUST equal the `transportPublicKey` field inside the payload.
-  `mainPublicKey` is never used for signing or verification.
+* The signing key is the node's **transport private key** — the same key a
+  Symbol/Catapult node uses for its transport identity, and the same 32-byte
+  value symbol-bootstrap writes for a node. The corresponding public key MUST
+  equal the `transportPublicKey` field inside the payload. `mainPublicKey` is
+  never used for signing or verification.
 * Ed25519 as specified in RFC 8032 (curve25519 in Edwards form, SHA-512). This
   is the same scheme Symbol/Catapult uses for its transport and account keys, so
   a Symbol key pair works unchanged. (NIS1's Keccak-based variant is **not**
   compatible and MUST NOT be used.)
 * Ed25519 signing is deterministic: the same payload and key always produce the
   same signature. Implementations MUST NOT add randomization.
-* Verification MUST use strict RFC 8032 semantics (canonical scalar and point
-  encodings; small-order public keys rejected). ZIP-215 permissiveness MUST NOT
-  be enabled.
+* Verification MUST apply the same acceptance rules Symbol/Catapult applies:
+  canonical encodings, a non-canonical `S` rejected, and a zero public key
+  rejected. Permissive batch-verification semantics (ZIP-215) MUST NOT be used.
+  An implementation MUST NOT accept a signature Symbol would reject, and MUST
+  NOT reject one Symbol would accept.
+
+### 6.1 Protocol algorithm vs reference implementation
+
+The protocol specifies an **algorithm**: Ed25519 over the 32-byte payload hash,
+with the acceptance rules above. Any language and any library that implements
+that algorithm correctly is conformant, and this document has no dependency on
+any particular SDK.
+
+Separately, this repository's implementation resolves the question *"what
+exactly does Symbol accept?"* by not answering it itself: it delegates key
+derivation, signing and verification to the official
+[`symbol-sdk`](https://www.npmjs.com/package/symbol-sdk) (`PrivateKey`,
+`PublicKey`, `Signature`, `KeyPair`, `Verifier`), whose `KeyPair` uses hash mode
+`Sha2_512`. The SDK carries no Ed25519 code of its own and adds no verification
+policy on top of Symbol's, so implementation drift against a real Symbol node is
+structurally impossible rather than merely tested for.
+
+Other implementations of this protocol are free to use a different Ed25519
+library. They MUST reproduce the committed test vectors, which is what makes
+the choice safe: since Ed25519 signing is deterministic, a correct library
+produces byte-identical signatures.
+
+### 6.2 Interoperability gate
+
+Before this document may return to `Final for v1`, the reference implementation
+MUST demonstrate, in its test-suite and against `symbol-sdk` used directly as an
+independent implementation:
+
+1. the same public key derived from the same private key;
+2. a signature produced by `symbol-sdk` verifying through the Beacon API;
+3. a signature produced by the Beacon API verifying through `symbol-sdk`, and
+   being byte-identical to what `symbol-sdk` produces;
+4. a symbol-bootstrap-shaped transport key (32 bytes, hex or raw) accepted as
+   signer input.
 
 ---
 

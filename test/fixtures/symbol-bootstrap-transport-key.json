@@ -1,0 +1,9 @@
+{
+  "warning": "TEST KEY ONLY. Generated for this repository and published on purpose. It is not, and must never be, a real node key.",
+  "description": "Mimics the shape symbol-bootstrap writes into addresses.yml for a node's transport key: 64 upper-case hex characters for each of the private and public key.",
+  "shape": "symbol-bootstrap addresses.yml -> nodes[].transport",
+  "transport": {
+    "privateKey": "BEAC04E57E570F1CE5D3E4B1A2938475C6D7E8F90A1B2C3D4E5F60718293A4B5",
+    "publicKey": "87B3FB7C082196A64D2846DB2848A1E22E98B24F3762434C98F3306E39740139"
+  }
+}

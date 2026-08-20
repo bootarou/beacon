@@ -1,8 +1,8 @@
-import { ed25519 } from '@noble/curves/ed25519';
 import { BeaconError, BeaconErrorCode } from '../errors.js';
 import { bytesToHex, hexToBytes } from '../utils/hex.js';
 import { HASH_SIZE, PRIVATE_KEY_SIZE, SIGNATURE_SIZE } from '../protocol/constants.js';
 import { createBeaconHash } from './hash.js';
+import { symbolDerivePublicKey, symbolSign } from './symbol-crypto.js';
 import type { BeaconPayloadV1, BeaconPayloadV1Input, BeaconSigner } from '../protocol/types.js';
 
 export type { BeaconSigner };
@@ -35,25 +35,30 @@ function toPrivateKeyBytes(privateKey: string | Uint8Array): Uint8Array {
 }
 
 /**
- * In-memory signer around a Symbol/Catapult transport private key.
+ * The standard {@link BeaconSigner}: a Symbol transport key held in memory.
+ *
+ * Signing and key derivation are performed by `symbol-sdk`, so this produces
+ * exactly what a Symbol/Catapult node's transport key would produce. It accepts
+ * the same 32-byte private key that symbol-bootstrap writes for a node.
  *
  * The key lives only inside this object for its lifetime: it is never
- * serialized, logged, written to a Beacon File, or persisted by the SDK.
- * `toString`/`toJSON`/`util.inspect` are overridden so an accidental
- * `console.log(signer)` cannot leak it. Call {@link LocalBeaconSigner.destroy}
- * when done to zero the buffer.
+ * serialized, logged, written to a Beacon File, or persisted by the SDK. A
+ * Symbol `KeyPair` is constructed per signature and dropped again, so no Symbol
+ * key material is kept alive between calls. `toString`/`toJSON`/`util.inspect`
+ * are overridden so an accidental `console.log(signer)` cannot leak the key.
+ * Call {@link SymbolSdkBeaconSigner.destroy} when done to zero the buffer.
  */
-export class LocalBeaconSigner implements BeaconSigner {
+export class SymbolSdkBeaconSigner implements BeaconSigner {
   readonly #privateKey: Uint8Array;
   readonly #publicKey: string;
   #destroyed = false;
 
   constructor(privateKey: string | Uint8Array) {
     this.#privateKey = toPrivateKeyBytes(privateKey);
-    this.#publicKey = bytesToHex(ed25519.getPublicKey(this.#privateKey));
+    this.#publicKey = bytesToHex(symbolDerivePublicKey(this.#privateKey));
   }
 
-  /** Transport public key derived from the private key, upper-case hex. */
+  /** Transport public key derived by symbol-sdk, upper-case hex. */
   getPublicKey(): string {
     return this.#publicKey;
   }
@@ -61,11 +66,9 @@ export class LocalBeaconSigner implements BeaconSigner {
   /** Signs a 32-byte Beacon payload hash. */
   sign(hash: Uint8Array): Uint8Array {
     if (this.#destroyed) {
-      throw new BeaconError(
-        BeaconErrorCode.INVALID_PRIVATE_KEY,
-        'signer has been destroyed',
-        { field: 'signer' },
-      );
+      throw new BeaconError(BeaconErrorCode.INVALID_PRIVATE_KEY, 'signer has been destroyed', {
+        field: 'signer',
+      });
     }
     if (!(hash instanceof Uint8Array) || hash.length !== HASH_SIZE) {
       throw new BeaconError(
@@ -74,7 +77,7 @@ export class LocalBeaconSigner implements BeaconSigner {
         { field: 'payloadHash', expected: HASH_SIZE },
       );
     }
-    return ed25519.sign(hash, this.#privateKey);
+    return symbolSign(this.#privateKey, hash);
   }
 
   /** Zeroes the private key buffer. The signer cannot be used afterwards. */
@@ -84,11 +87,11 @@ export class LocalBeaconSigner implements BeaconSigner {
   }
 
   toString(): string {
-    return `LocalBeaconSigner(${this.#publicKey})`;
+    return `SymbolSdkBeaconSigner(${this.#publicKey})`;
   }
 
   toJSON(): { type: string; publicKey: string } {
-    return { type: 'LocalBeaconSigner', publicKey: this.#publicKey };
+    return { type: 'SymbolSdkBeaconSigner', publicKey: this.#publicKey };
   }
 
   /** node:util.inspect hook - keeps the key out of console output. */
@@ -97,19 +100,28 @@ export class LocalBeaconSigner implements BeaconSigner {
   }
 }
 
-/** Creates a {@link LocalBeaconSigner} from a transport private key. */
-export function createPrivateKeySigner(privateKey: string | Uint8Array): LocalBeaconSigner {
-  return new LocalBeaconSigner(privateKey);
+/**
+ * Previous name of {@link SymbolSdkBeaconSigner}, kept so existing imports keep
+ * working. The implementation is the Symbol SDK one.
+ *
+ * @deprecated Use {@link SymbolSdkBeaconSigner}.
+ */
+export const LocalBeaconSigner = SymbolSdkBeaconSigner;
+export type LocalBeaconSigner = SymbolSdkBeaconSigner;
+
+/** Creates the standard Symbol-backed signer from a transport private key. */
+export function createPrivateKeySigner(privateKey: string | Uint8Array): SymbolSdkBeaconSigner {
+  return new SymbolSdkBeaconSigner(privateKey);
 }
 
 /**
- * Derives the Symbol-compatible Ed25519 public key of a private key.
+ * Derives the transport public key of a private key, using symbol-sdk.
  * Provided so BNL can check which transport key it is about to advertise.
  */
 export function deriveTransportPublicKey(privateKey: string | Uint8Array): string {
   const bytes = toPrivateKeyBytes(privateKey);
   try {
-    return bytesToHex(ed25519.getPublicKey(bytes));
+    return bytesToHex(symbolDerivePublicKey(bytes));
   } finally {
     bytes.fill(0);
   }

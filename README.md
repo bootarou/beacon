@@ -76,16 +76,26 @@ Beacon Package
 npm install @nftdrive/beacon-sdk
 ```
 
-Ships ESM and CommonJS builds plus full type declarations:
+**ESM only**, with full type declarations:
 
 ```ts
-import { createBeaconPackage } from '@nftdrive/beacon-sdk';       // ESM
-const { createBeaconPackage } = require('@nftdrive/beacon-sdk');  // CommonJS
+import { createBeaconPackage } from '@nftdrive/beacon-sdk';
 ```
 
-Runtime dependencies are [`@noble/curves`](https://github.com/paulmillr/noble-curves)
-and [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) — see
-[Cryptography](#cryptography).
+There is no CommonJS build. Transport-key cryptography is delegated to
+[`symbol-sdk`](https://www.npmjs.com/package/symbol-sdk), which ships ESM only
+and cannot be `require()`d on Node below 22.12 — so a CJS build could not offer
+the synchronous verification API this package exposes. From CommonJS, load it
+with a dynamic `import()`, or run on Node >= 22.12 where `require()` of an ESM
+package works.
+
+`symbol-sdk` is a **peer dependency** (npm 7+ installs it for you). It is a peer
+rather than a regular dependency because it pulls in `bitcore-lib`, which throws
+on load if two copies are present — so an application that also depends on
+`symbol-sdk` directly, as BNL and BEYOND will, must end up with exactly one.
+The only regular dependency is
+[`@noble/hashes`](https://github.com/paulmillr/noble-hashes), used for SHA3-256.
+See [Cryptography](#cryptography).
 
 ---
 
@@ -159,7 +169,9 @@ import {
   encodeBeaconFileJson,
 } from '@nftdrive/beacon-sdk';
 
-const signer = createPrivateKeySigner(transportPrivateKey); // never stored by the SDK
+// Symbol-backed signer; takes the same 32-byte transport key symbol-bootstrap
+// writes for a node. The SDK never stores or logs it.
+const signer = createPrivateKeySigner(transportPrivateKey);
 
 const beacon = await createBeaconPackage(
   {
@@ -190,8 +202,10 @@ returned package is frozen.
 
 ### External / hardware signers
 
-Any object implementing `BeaconSigner` works — the SDK never needs the key
-itself:
+`createPrivateKeySigner` returns a `SymbolSdkBeaconSigner`, the standard
+implementation. It is only ever reached through the `BeaconSigner` interface, so
+any object implementing it works — node-local, remote or hardware signers
+included, and the SDK never needs the key itself:
 
 ```ts
 interface BeaconSigner {
@@ -300,8 +314,12 @@ bare, as `2001:db8::1`.
 **Hashing** — `createBeaconHash`, `createBeaconHashHex`, `hashPayloadBytes`,
 `sha3_256`, `sha3_256Hex`
 
-**Signing** — `createPrivateKeySigner`, `LocalBeaconSigner`,
+**Signing** — `createPrivateKeySigner`, `SymbolSdkBeaconSigner`,
 `deriveTransportPublicKey`, `signBeacon`, `signBeaconToHex`, `isBeaconSigner`
+(`LocalBeaconSigner` remains as an alias)
+
+**Symbol crypto** — `symbolDerivePublicKey`, `symbolSign`, `symbolVerify`,
+`SYMBOL_PRIVATE_KEY_SIZE`, `SYMBOL_PUBLIC_KEY_SIZE`, `SYMBOL_SIGNATURE_SIZE`
 
 **Verification** — `verifyBeaconSignature`, `verifySignature`
 
@@ -338,27 +356,47 @@ bare, as `2001:db8::1`.
 | Purpose | Algorithm | Library |
 | --- | --- | --- |
 | Payload hash | SHA3-256 (FIPS 202) | `@noble/hashes/sha3` |
-| Signature | Ed25519 (RFC 8032, SHA-512) | `@noble/curves/ed25519` |
+| Transport key derivation, signing, verification | Ed25519 (RFC 8032, SHA-512) | `symbol-sdk` (`KeyPair`, `Verifier`) |
 
-Symbol/Catapult signs with standard Ed25519 and hashes with SHA3-256, so a
-Symbol transport key pair works unchanged. The test suite pins this: the
-official Symbol test key `575DBB…04CED` derives to `2E8341…6EC6F`, and the
-RFC 8032 test key derives to the RFC's public key.
+**Beacon transport signatures use `symbol-sdk`'s own key-pair signing and
+verification, so they stay compatible with Symbol/Catapult node transport keys
+by construction.** This SDK carries no Ed25519 implementation of its own and
+adds no verification policy on top of Symbol's: whether a signature is
+acceptable is Symbol's decision. All of it goes through one adapter,
+[`src/crypto/symbol-crypto.ts`](src/crypto/symbol-crypto.ts), which uses
+`PrivateKey`, `PublicKey`, `Signature`, `KeyPair` and `Verifier`.
 
-Why these libraries: they are audited, dependency-free (`@noble/curves` pulls
-only `@noble/hashes`), ship both ESM and CJS, run identically in Node, Electron
-and browsers, and expose exactly the two primitives needed — no key management,
-no address formats, no node client. `symbol-sdk` was not used: it would bring a
-WASM binary, a mnemonic library and a REST client into a package whose whole
-point is to have none of those. NIS1's Keccak-based variant is deliberately not
+The interoperability is tested against `symbol-sdk` used directly as an
+independent implementation
+([`test/symbol-interop.test.ts`](test/symbol-interop.test.ts)): same public key
+from the same private key, `symbol-sdk` signatures verifying through the Beacon
+API, Beacon signatures verifying through `symbol-sdk` and being byte-identical
+to what it produces, and a symbol-bootstrap-shaped transport key accepted as
+signer input. The official Symbol test key `575DBB…04CED` deriving to
+`2E8341…6EC6F` is pinned as well.
+
+SHA3-256 stays on `@noble/hashes`: it is a protocol concern rather than a Symbol
+one, the library is audited and dependency-free, and keeping it means the
+committed payload hashes cannot move. Note what SHA3-256 is not —
+`SHA3-256("") = A7FFC6F8…8434A`, whereas Keccak-256 of the empty string is
+`C5D24601…`. NIS1's Keccak-based signature variant is deliberately not
 supported.
+
+Two consequences of depending on `symbol-sdk` are worth knowing before you
+integrate:
+
+- it is **ESM only**, which is why this package is too (see [Install](#install));
+- it pulls in `bitcore-mnemonic` -> `bitcore-lib` -> `elliptic`, none of which
+  Beacon uses, and `npm audit` currently reports advisories against that
+  sub-tree. The signing path itself is `symbol-crypto-wasm-node`, or a tweetnacl
+  fallback where WebAssembly is unavailable.
 
 ---
 
 ## Tests
 
 ```bash
-npm test          # vitest, 156 tests
+npm test          # vitest, 176 tests
 npm run typecheck # tsc --noEmit over src, test and scripts
 npm run build     # dist/esm + dist/cjs + dist/types
 npm run verify:all
@@ -378,7 +416,9 @@ Coverage includes:
   non-ASCII, punycode) and rejected (carrying a port, bracketed, empty, too long);
 - the port range boundaries, including the rejection of port 0;
 - `apiScheme` casing, every rejected scheme, and unknown scheme codes on the wire;
-- Symbol and RFC 8032 key-derivation vectors.
+- Symbol and RFC 8032 key-derivation vectors;
+- full interoperability with `symbol-sdk` used directly (see
+  [Cryptography](#cryptography)).
 
 ### Test vectors
 
@@ -414,8 +454,9 @@ BNL is the Beacon **producer**. Integration points:
    `p2pPort`, `apiPort`, `apiScheme` from the node configuration — BNL's
    adapter, not this SDK.
 2. Wrap the node's transport key in a `BeaconSigner` — either
-   `createPrivateKeySigner` or a custom implementation backed by BNL's key
-   store. The SDK never persists or logs the key.
+   `createPrivateKeySigner`, which takes the 32-byte key symbol-bootstrap writes
+   into `addresses.yml` (hex string or raw bytes), or a custom implementation
+   backed by BNL's key store. The SDK never persists or logs the key.
 3. Call `createBeaconPackage(payload, signer)`, then `encodeBeaconFileJson` to
    export.
 

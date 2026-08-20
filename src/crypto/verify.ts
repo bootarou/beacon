@@ -1,8 +1,8 @@
-import { ed25519 } from '@noble/curves/ed25519';
 import { BeaconErrorCode } from '../errors.js';
 import { hexToBytes } from '../utils/hex.js';
 import { HASH_SIZE, PUBLIC_KEY_SIZE, SIGNATURE_SIZE } from '../protocol/constants.js';
 import { createBeaconHash } from './hash.js';
+import { symbolVerify } from './symbol-crypto.js';
 import type { BeaconPayloadV1, BeaconPayloadV1Input } from '../protocol/types.js';
 
 function toBytes(
@@ -21,11 +21,12 @@ function toBytes(
 }
 
 /**
- * Low-level Ed25519 verification of a 32-byte hash.
+ * Verification of a 32-byte hash, delegated to symbol-sdk.
  *
- * `zip215: false` selects strict RFC 8032 semantics (canonical point and
- * scalar encodings, small-order keys rejected), which is what Symbol/Catapult
- * enforces. Never throws: any malformed input verifies as `false`.
+ * What counts as a valid signature is Symbol's decision: this SDK adds no
+ * verification policy of its own, so a Beacon verifies here exactly when a
+ * Symbol/Catapult node would accept the same signature. Never throws: any
+ * malformed input verifies as `false`.
  */
 export function verifySignature(
   hash: Uint8Array | string,
@@ -33,7 +34,12 @@ export function verifySignature(
   publicKey: Uint8Array | string,
 ): boolean {
   try {
-    const hashBytes = toBytes(hash, HASH_SIZE, 'payloadHash', BeaconErrorCode.INVALID_PAYLOAD_HASH_FORMAT);
+    const hashBytes = toBytes(
+      hash,
+      HASH_SIZE,
+      'payloadHash',
+      BeaconErrorCode.INVALID_PAYLOAD_HASH_FORMAT,
+    );
     const signatureBytes = toBytes(
       signature,
       SIGNATURE_SIZE,
@@ -46,7 +52,7 @@ export function verifySignature(
       'transportPublicKey',
       BeaconErrorCode.INVALID_TRANSPORT_PUBLIC_KEY,
     );
-    return ed25519.verify(signatureBytes, hashBytes, publicKeyBytes, { zip215: false });
+    return symbolVerify(publicKeyBytes, hashBytes, signatureBytes);
   } catch {
     return false;
   }
