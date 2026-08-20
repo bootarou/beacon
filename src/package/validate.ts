@@ -7,6 +7,7 @@ import {
 import { BEACON_VERSION_V1, SIGNATURE_SIZE } from '../protocol/constants.js';
 import { deserializeBeaconPayload } from '../protocol/deserializer.js';
 import {
+  normalizeApiScheme,
   normalizeHash32,
   normalizePort,
   normalizePublicKey,
@@ -106,6 +107,15 @@ export function compareReadablePayload(
     } catch (error) {
       errors.push(toValidationError(error, field));
     }
+  }
+
+  try {
+    const value = normalizeApiScheme(readable['apiScheme']);
+    if (value !== decoded.apiScheme) {
+      errors.push(mismatch('apiScheme', decoded.apiScheme, value));
+    }
+  } catch (error) {
+    errors.push(toValidationError(error, 'apiScheme'));
   }
 
   const host = readable['host'];

@@ -22,6 +22,7 @@ export const BeaconErrorCode = {
   INVALID_HOST: 'INVALID_HOST',
   INVALID_P2P_PORT: 'INVALID_P2P_PORT',
   INVALID_API_PORT: 'INVALID_API_PORT',
+  INVALID_API_SCHEME: 'INVALID_API_SCHEME',
   INVALID_HEX: 'INVALID_HEX',
 
   // --- package / proof level ---

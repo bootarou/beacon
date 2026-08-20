@@ -84,6 +84,7 @@ describe('createBeaconPackage', () => {
         host: primaryCase.payload.host,
         p2pPort: String(primaryCase.payload.p2pPort),
         apiPort: String(primaryCase.payload.apiPort),
+        apiScheme: primaryCase.payload.apiScheme.toUpperCase(),
       },
       signer,
     );
@@ -157,7 +158,7 @@ describe('parseBeaconPackage', () => {
   it('rebuilds the payload from payloadHex, ignoring supplied metadata', () => {
     const pkg = parseBeaconPackage({
       version: 1,
-      payload: { host: 'lies.example', p2pPort: 1, apiPort: 2 },
+      payload: { host: 'lies.example', p2pPort: 1, apiPort: 2, apiScheme: 'https' },
       payloadHex: primaryCase.expected.payloadHex,
       payloadHash: primaryCase.expected.payloadHash,
       signature: primaryCase.expected.signature,
@@ -165,6 +166,7 @@ describe('parseBeaconPackage', () => {
     expect(pkg.payload.host).toBe(primaryCase.payload.host);
     expect(pkg.payload.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(pkg.payload.apiPort).toBe(primaryCase.payload.apiPort);
+    expect(pkg.payload.apiScheme).toBe(primaryCase.payload.apiScheme);
     expect(pkg.payloadHash).toBe(primaryCase.expected.payloadHash);
   });
 
@@ -194,6 +196,7 @@ describe('Beacon File', () => {
     expect(file.node.host).toBe(primaryCase.payload.host);
     expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(file.node.apiPort).toBe(primaryCase.payload.apiPort);
+    expect(file.node.apiScheme).toBe(primaryCase.payload.apiScheme);
     expect(typeof file.block.height).toBe('string');
     expect(typeof file.block.timestamp).toBe('string');
     expect(typeof file.node.p2pPort).toBe('number');
@@ -224,12 +227,19 @@ describe('Beacon File', () => {
     const pkg = await createBeaconPackage(payload, signer);
     const forged = {
       ...pkg,
-      payload: { ...pkg.payload, host: 'attacker.example', p2pPort: 1, height: 1n },
+      payload: {
+        ...pkg.payload,
+        host: 'attacker.example',
+        p2pPort: 1,
+        apiScheme: 'https' as const,
+        height: 1n,
+      },
     };
     const file = encodeBeaconFile(forged);
 
     expect(file.node.host).toBe(primaryCase.payload.host);
     expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
+    expect(file.node.apiScheme).toBe(primaryCase.payload.apiScheme);
     expect(file.block.height).toBe(primaryCase.payload.height);
     expect(validateBeaconFile(file).valid).toBe(true);
   });
@@ -296,6 +306,7 @@ describe('strict helpers', () => {
     expect(isValidBeaconPayload(payload)).toBe(true);
     expect(isValidBeaconPayload({ ...payload, host: '' })).toBe(false);
     expect(isValidBeaconPayload({ ...payload, p2pPort: 0 })).toBe(false);
+    expect(isValidBeaconPayload({ ...payload, apiScheme: 'ftp' })).toBe(false);
     expect(isValidBeaconPayload(null)).toBe(false);
   });
 

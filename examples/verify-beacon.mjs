@@ -11,13 +11,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decodeBeaconFile, validateBeaconFile } from '../dist/esm/index.js';
+import {
+  beaconApiUrl,
+  beaconP2pEndpoint,
+  decodeBeaconFile,
+  validateBeaconFile,
+} from '../dist/esm/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const vectorFile = JSON.parse(
   readFileSync(join(here, '..', 'test', 'vectors', 'beacon-v1.json'), 'utf8'),
 );
 const beaconFile = vectorFile.cases[0].beaconFile;
+const httpsBeaconFile = vectorFile.cases.find((c) => c.name === 'https-api').beaconFile;
 
 // --- genuine beacon --------------------------------------------------------
 const result = validateBeaconFile(beaconFile);
@@ -29,17 +35,20 @@ console.log('metadataMatchesPayload:', result.metadataMatchesPayload);
 
 const beacon = decodeBeaconFile(beaconFile);
 console.log();
-console.log('p2p endpoint      :', `${beacon.payload.host}:${beacon.payload.p2pPort}`);
-console.log('api endpoint      :', `${beacon.payload.host}:${beacon.payload.apiPort}`);
+// Built from the signed host / port / scheme - never assembled by hand, so the
+// verifier cannot guess a scheme or forget IPv6 brackets.
+console.log('p2p endpoint      :', beaconP2pEndpoint(beacon.payload));
+console.log('api base url      :', beaconApiUrl(beacon.payload));
 console.log('transport key     :', beacon.payload.transportPublicKey);
 console.log('main public key   :', beacon.payload.mainPublicKey);
 console.log('observed height   :', beacon.payload.height.toString());
 
 // --- tampered beacon: only the readable JSON was edited --------------------
-// The signature still verifies (the signed bytes are untouched) but the
+// A scheme downgrade (https -> http) is the mismatch apiScheme exists to stop.
+// The signature still verifies - the signed bytes are untouched - but the
 // readable metadata no longer agrees with them, so the beacon is invalid.
-const tampered = JSON.parse(JSON.stringify(beaconFile));
-tampered.node.host = 'attacker.example';
+const tampered = JSON.parse(JSON.stringify(httpsBeaconFile));
+tampered.node.apiScheme = 'http';
 
 const tamperedResult = validateBeaconFile(tampered);
 console.log();

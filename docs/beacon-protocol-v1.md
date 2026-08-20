@@ -1,7 +1,7 @@
 # Beacon Protocol v1 — Specification
 
 Status: **Final for v1**
-Document version: 1.1.0
+Document version: 1.2.0
 Applies to: `@nftdrive/beacon-sdk` 1.x
 
 This document is the normative specification of the Beacon canonical binary
@@ -13,12 +13,18 @@ reproduces them byte for byte is conformant.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used in the RFC 2119 sense.
 
-> **Change from the initial draft (document version 1.0.0).** The single
-> `endpoint` string was replaced by `host` + `p2pPort` + `apiPort`, because a
-> Beacon has to name two different endpoints: the P2P port that carries the
-> transport identity, and the REST API port a verifier reads chain state from.
-> The version byte stays `0x01`: v1 had not been published as final, and the
-> two layouts cannot be confused (§11.1). All v1 test vectors were regenerated.
+> **Changes while v1 was still a draft.** Two revisions were made before v1 was
+> declared final; the version byte stayed `0x01` throughout, because no draft
+> layout can be confused with the final one (§11.1) and none was published as
+> final. All test vectors were regenerated each time.
+>
+> - **1.1.0** - the single `endpoint` string became `host` + `p2pPort` +
+>   `apiPort`. A Beacon has to name two different endpoints: the P2P port that
+>   carries the transport identity, and the REST API port a verifier reads chain
+>   state from.
+> - **1.2.0** - added `apiScheme`. Knowing `host:apiPort` is not enough to reach
+>   a REST API: a verifier still has to choose between `http` and `https`, and
+>   choosing wrong is a mismatch the Beacon can simply prevent by stating it.
 
 ---
 
@@ -33,7 +39,7 @@ in a single verifiable package:
 | Which node identity? | `transportPublicKey` |
 | Which main key is it associated with? | `mainPublicKey` |
 | Where does it claim to run? | `host`, `p2pPort` |
-| Where can its chain state be read? | `host`, `apiPort` |
+| Where can its chain state be read? | `host`, `apiPort`, `apiScheme` |
 | What chain state did it observe? | `height`, `blockHash`, `blockTimestamp` |
 
 The statement is signed with the node's **transport private key**, so anyone
@@ -50,7 +56,7 @@ block it reports exists. Those are online checks, out of scope for v1 (§12).
 
 | Term | Meaning |
 | --- | --- |
-| **Payload** | The nine fields listed above, in decoded form. |
+| **Payload** | The ten fields listed above, in decoded form. |
 | **Canonical payload binary** | The exact byte string defined in §4. The only thing that is hashed or signed. |
 | **Payload hash** | SHA3-256 of the canonical payload binary. 32 bytes. |
 | **Signature** | Ed25519 signature over the payload hash. 64 bytes. |
@@ -73,9 +79,10 @@ block it reports exists. Those are online checks, out of scope for v1 (§12).
 | Maximum host length | 512 bytes |
 | Minimum host length | 1 byte |
 | Port range | 1 – 65535 (uint16, 0 rejected) |
-| Fixed size (everything but the host) | 155 bytes |
-| Minimum payload size | 156 bytes |
-| Maximum payload size | 667 bytes |
+| API scheme codes | `0x00` = http, `0x01` = https |
+| Fixed size (everything but the host) | 156 bytes |
+| Minimum payload size | 157 bytes |
+| Maximum payload size | 668 bytes |
 | Beacon File `protocol` | `BNL_BEACON` |
 
 ---
@@ -100,8 +107,9 @@ Offset   Size   Field                Type / encoding
 151      N      host                 UTF-8 bytes, no port, no terminator
 151+N    2      p2pPort              uint16, little-endian
 153+N    2      apiPort              uint16, little-endian
+155+N    1      apiScheme            uint8 enum (0x00 http, 0x01 https)
 ------------------------------------------------------------------
-Total = 155 + N bytes
+Total = 156 + N bytes
 ```
 
 Notes:
@@ -111,16 +119,17 @@ Notes:
    different hashes and signatures by construction.
 2. `hostLength` counts **UTF-8 bytes**, never characters or code points.
    `ノード.example` is 11 characters and **17 bytes**; the prefix is 17.
-3. The two ports sit *after* the variable-length host, so their offsets depend
-   on `hostLength`: `p2pPort` at `151 + N`, `apiPort` at `153 + N`.
+3. The trailer sits *after* the variable-length host, so its offsets depend on
+   `hostLength`: `p2pPort` at `151 + N`, `apiPort` at `153 + N`, `apiScheme` at
+   `155 + N`.
 4. There is no length field for the payload as a whole. The total length is
-   fully determined by `hostLength`, and any byte beyond `155 + N` makes the
+   fully determined by `hostLength`, and any byte beyond `156 + N` makes the
    payload invalid (§7).
 
 ### 4.1 Worked example
 
 Reference vector `primary`, with `host = "node.example.com"` (16 bytes),
-`p2pPort = 7900`, `apiPort = 3000`:
+`p2pPort = 7900`, `apiPort = 3000`, `apiScheme = http`:
 
 ```text
 424E4C42                                                          magic
@@ -135,14 +144,15 @@ CB04FB711F010000                                                  blockTimestamp
 6E6F64652E6578616D706C652E636F6D                                  "node.example.com"
 DC1E                                                              p2pPort = 7900  (0x1EDC)
 B80B                                                              apiPort = 3000  (0x0BB8)
+00                                                                apiScheme = http
 ```
 
-Total: 155 + 16 = **171 bytes**.
+Total: 156 + 16 = **172 bytes**.
 
 ```text
-payloadHash = DC60C06F0119477D01D9C21BB756E4E34176B685CB67AF76124B99899D9381DB
-signature   = 6219EB5C360A99092945AE4BD80E91D03F82E4EEDF19176ACA6EE0277E5E6A3F
-              16833B55FE1031990E128234BBA8EAB73E357C51AAC5B9FB29892DCF43E3B30D
+payloadHash = 15EE30254B7A358DEC33E12EDBED34BE7E19C7FF9A65C905A2117255C957A6E0
+signature   = 187D4664E8480A566C761685AC33015DA381ABF509D7ACAC6FC5CB36A0FA758F
+              F056C8487A4D316B34A589A9382A36E4688A46510E002D5C28EBB5CE10FA6501
 ```
 
 ---
@@ -233,12 +243,32 @@ verifier would use to challenge the node's transport key.
 
 ### 5.5 apiPort
 
-The node's REST API port. Together with `host`, this is where a verifier reads
-node information, network information and blocks in order to check the chain
-fields in this payload.
+The node's REST API port. Together with `host` and `apiScheme`, this is where a
+verifier reads node information, network information and blocks in order to
+check the chain fields in this payload.
 
 * Same encoding and range rules as `p2pPort`.
 * `apiPort` MAY equal `p2pPort`; the protocol does not require them to differ.
+
+### 5.6 apiScheme
+
+The scheme the REST API must be reached with.
+
+* Encoded as a single byte: `0x00` = `http`, `0x01` = `https`.
+* In decoded form it is the lower-case string `http` or `https`. Input MAY be
+  in any casing; output MUST be lower case.
+* Any other byte value MUST be rejected with `INVALID_API_SCHEME`. A parser MUST
+  NOT default an unknown code to `http` or `https` - silently guessing is the
+  failure this field exists to remove.
+* A verifier MUST use the declared scheme as given. It MUST NOT retry the other
+  scheme on connection failure: a Beacon that says `https` and answers only on
+  `http` is a misconfigured or hostile node, not an invitation to downgrade.
+* There is deliberately **no** scheme field for the P2P port. Catapult's P2P
+  transport is a binary protocol with its own handshake and its own encryption;
+  it is not addressed by a URL scheme, so there is nothing to choose between.
+* Building the base URL from `apiScheme`, `host` and `apiPort` requires
+  bracketing an IPv6 host (`https://[2001:db8::1]:3001`). The bracketing belongs
+  to the URL, not to the stored host (§5.3).
 
 ---
 
@@ -252,9 +282,10 @@ payload
 ```
 
 * The hash covers the **entire** canonical binary, from offset 0 (magic) to the
-  last byte of `apiPort`, inclusive. Nothing else is included: no length prefix,
-  no domain separator, no JSON. `host`, `p2pPort` and `apiPort` are therefore
-  all covered by the signature, and changing any of them invalidates it.
+  `apiScheme` byte, inclusive. Nothing else is included: no length prefix, no
+  domain separator, no JSON. `host`, `p2pPort`, `apiPort` and `apiScheme` are
+  therefore all covered by the signature, and changing any of them invalidates
+  it - a scheme downgrade included.
 * SHA3-256 means FIPS 202 SHA3, **not** Keccak-256. Check:
   `SHA3-256("") = A7FFC6F8BF1ED76651C14756A061D662F580FF4DE43B49FA82D80A4B80F8434A`.
 * The signature is computed over the 32-byte payload hash — **not** over the
@@ -281,17 +312,18 @@ below is the order in which a conformant parser reports the first failure.
 
 | # | Rule | Error code |
 | --- | --- | --- |
-| 1 | Length ≥ 156 and ≤ 667 | `INVALID_PAYLOAD_LENGTH` |
+| 1 | Length ≥ 157 and ≤ 668 | `INVALID_PAYLOAD_LENGTH` |
 | 2 | Bytes 0..3 equal `42 4E 4C 42` | `INVALID_MAGIC` |
 | 3 | Byte 4 is a supported version (v1 parser: exactly `0x01`) | `UNSUPPORTED_VERSION` |
 | 4 | `hostLength` ≥ 1 | `INVALID_HOST` |
 | 5 | `hostLength` ≤ 512 | `INVALID_HOST` |
-| 6 | Total length ≥ `155 + hostLength` | `INVALID_PAYLOAD_LENGTH` |
-| 7 | Total length ≤ `155 + hostLength` (no trailing bytes) | `TRAILING_BYTES` |
+| 6 | Total length ≥ `156 + hostLength` | `INVALID_PAYLOAD_LENGTH` |
+| 7 | Total length ≤ `156 + hostLength` (no trailing bytes) | `TRAILING_BYTES` |
 | 8 | Host bytes are well-formed UTF-8 | `INVALID_HOST` |
 | 9 | Host satisfies §5.3 (no whitespace, controls, brackets, `/`, single `:`) | `INVALID_HOST` |
 | 10 | `p2pPort` in 1..65535 | `INVALID_P2P_PORT` |
 | 11 | `apiPort` in 1..65535 | `INVALID_API_PORT` |
+| 12 | `apiScheme` is a known code (`0x00` or `0x01`) | `INVALID_API_SCHEME` |
 
 A v1 parser MUST NOT interpret a payload whose version byte is not `0x01`, not
 even when the remaining bytes look valid. Unknown versions are an error, never a
@@ -307,8 +339,8 @@ deserialize(serialize(p)) == normalize(p)
 serialize(deserialize(b))  == b
 ```
 
-where `normalize` upper-cases hex fields, converts uint64 input to `bigint` and
-port input to `number`.
+where `normalize` upper-cases hex fields, converts uint64 input to `bigint`,
+port input to `number`, and `apiScheme` to lower case.
 
 ---
 
@@ -324,6 +356,7 @@ port input to `number`.
     "host": "node.example.com",
     "p2pPort": 7900,
     "apiPort": 3000,
+    "apiScheme": "http",
     "transportPublicKey": "…"
   },
   "block":    { "height": "12345678", "hash": "…", "timestamp": "1234567890123" },
@@ -340,7 +373,8 @@ Rules:
 * `node.p2pPort` and `node.apiPort` MUST be JSON **numbers**. A string is
   invalid even when its value is correct — a port fits in a JSON number
   losslessly, so there is only one correct representation.
-* `node.host` MUST NOT include a port.
+* `node.apiScheme` MUST be the lower-case string `http` or `https`.
+* `node.host` MUST NOT include a port, and MUST NOT include a scheme.
 * All hex values SHOULD be upper case; a reader MUST accept either case.
 * Field order is not significant. Unknown top-level members MUST be ignored by
   readers (this is the forward-compatibility hook for v2) and MUST NOT be
@@ -360,12 +394,13 @@ projection. A reader MUST:
 3. compare the result with `proof.payloadHash`;
 4. verify `proof.signature` against the **recomputed** hash, using the
    `transportPublicKey` taken from the decoded payload;
-5. compare every readable field — including `host`, `p2pPort` and `apiPort` —
-   against the decoded payload.
+5. compare every readable field — including `host`, `p2pPort`, `apiPort` and
+   `apiScheme` — against the decoded payload.
 
 If step 5 disagrees, the file is **invalid** (`METADATA_PAYLOAD_MISMATCH`).
-Editing `node.host`, `node.p2pPort` or `node.apiPort` on its own is exactly the
-case this step exists to catch.
+Editing `node.host`, `node.p2pPort`, `node.apiPort` or `node.apiScheme` on its
+own is exactly the case this step exists to catch: a `https` — `http`
+downgrade in the readable JSON is detected here.
 
 A reader MUST NOT regenerate `payloadHex` from the readable sections, and MUST
 NOT display readable values that it has not compared against the decoded
@@ -400,7 +435,7 @@ flags are false, because nothing downstream can be evaluated.
 | `INVALID_MAGIC` | Bytes 0..3 are not `BNLB`. |
 | `UNSUPPORTED_VERSION` | Version byte or envelope version is not 1. |
 | `INVALID_PAYLOAD_LENGTH` | Payload too short, too long, or truncated. |
-| `TRAILING_BYTES` | Extra bytes after `apiPort`. |
+| `TRAILING_BYTES` | Extra bytes after `apiScheme`. |
 | `INVALID_GENERATION_HASH` | Malformed `generationHash`. |
 | `INVALID_TRANSPORT_PUBLIC_KEY` | Malformed `transportPublicKey`. |
 | `INVALID_MAIN_PUBLIC_KEY` | Malformed `mainPublicKey`. |
@@ -410,6 +445,7 @@ flags are false, because nothing downstream can be evaluated.
 | `INVALID_HOST` | Host empty, too long, malformed UTF-8, or violating §5.3. |
 | `INVALID_P2P_PORT` | `p2pPort` outside 1..65535, or wrongly typed. |
 | `INVALID_API_PORT` | `apiPort` outside 1..65535, or wrongly typed. |
+| `INVALID_API_SCHEME` | `apiScheme` is not a known scheme / code. |
 | `INVALID_HEX` | A hex string is malformed. |
 | `INVALID_PACKAGE_FORMAT` | Package is not an object / required member missing. |
 | `INVALID_SIGNATURE_FORMAT` | Signature is not 64 bytes of hex. |
@@ -438,19 +474,27 @@ flags are false, because nothing downstream can be evaluated.
   document version: they MUST NOT be regenerated to accommodate a change in
   behaviour.
 
-### 11.1 Relationship to the initial v1 draft
+### 11.1 Relationship to the v1 drafts
 
-The draft layout ended with a variable-length `endpoint` and no ports, giving a
-total of `151 + N` bytes. The current layout is `155 + N`. A draft payload
-therefore always fails rule 6 of §7 — its declared `hostLength` implies a total
-four bytes longer than the data present — so a current parser rejects it with
-`INVALID_PAYLOAD_LENGTH` and can never misread a draft Beacon as a current one.
-The reverse is also true: a draft parser sees four unexpected trailing bytes.
+Two draft layouts existed before this one:
 
-No Beacon produced by the draft layout was ever published as final, so the
-version byte was kept at `0x01` instead of being burned on a pre-release format.
-Any implementation still on the draft must be regenerated against the current
-test vectors; there is no migration path and none is needed.
+| Layout | Total | Trailer after the host |
+| --- | --- | --- |
+| draft A (doc 1.0.0) | `151 + N` | none; the field was `endpoint`, port included |
+| draft B (doc 1.1.0) | `155 + N` | `p2pPort`, `apiPort` |
+| **final (doc 1.2.0)** | `156 + N` | `p2pPort`, `apiPort`, `apiScheme` |
+
+Neither draft can be misread as the final layout. The total length is derived
+from the declared `hostLength`, so a draft payload is always exactly 5 bytes
+(draft A) or 1 byte (draft B) shorter than rule 6 of §7 requires, and is
+rejected with `INVALID_PAYLOAD_LENGTH`. The reverse holds too: a draft parser
+sees unexpected trailing bytes. This is a property of the layout, not of any
+particular value — it holds for every `N`.
+
+No Beacon produced by either draft was ever published as final, so the version
+byte was kept at `0x01` rather than being burned on a pre-release format. An
+implementation still on a draft must be regenerated against the current test
+vectors; there is no migration path and none is needed.
 
 ---
 
@@ -459,8 +503,8 @@ test vectors; there is no migration path and none is needed.
 The following are deliberately **not** part of this specification, and are not
 implemented by the base SDK. They belong to adapters:
 
-* contacting `host:apiPort` for the node's transport key, generation hash or
-  blocks;
+* contacting `apiScheme://host:apiPort` for the node's transport key,
+  generation hash or blocks;
 * challenging `host:p2pPort` to confirm the transport identity;
 * checking that `blockHash` / `blockTimestamp` match the real chain;
 * checking that the node is reachable at either port, or that the host resolves
@@ -489,7 +533,7 @@ host:p2pPort                    <- adapter
    ↓
 transport node identity check
    ↓
-host:apiPort                    <- adapter
+apiScheme://host:apiPort        <- adapter
    ↓
 REST API
    ↓
@@ -500,7 +544,8 @@ NODE VERIFIED
 
 The split between `p2pPort` and `apiPort` exists precisely so that this flow is
 expressible: the P2P port is where the transport identity lives, the API port is
-where the chain state can be read, and a Beacon states both.
+where the chain state can be read, and a Beacon states both - along with the
+scheme the API port speaks, so the verifier never has to guess.
 
 An implementation of this flow MUST treat a Beacon whose offline verification
 failed as untrusted input and MUST NOT contact anything it named.
@@ -510,7 +555,7 @@ failed as untrusted input and MUST NOT contact anything it named.
 ```text
 node config / runtime
    ↓
-host / p2pPort / apiPort / transportPublicKey / mainPublicKey
+host / p2pPort / apiPort / apiScheme / transportPublicKey / mainPublicKey
    ↓
 observed block: height / hash / timestamp
    ↓
@@ -529,6 +574,12 @@ signed Beacon File
   to it is contacting an address chosen by the Beacon's author, and MUST treat
   the connection as it would any other untrusted remote host — including when
   the host is a private or loopback address.
+* `apiScheme` binds the transport choice to the signature, so an intermediary
+  cannot strip `https` from a Beacon in transit without breaking it. It does
+  **not** make the connection itself trustworthy: `https` here means only that
+  the node's own signed statement says https. Certificate validation remains the
+  verifier's responsibility, and a verifier MUST NOT silently fall back to
+  `http` when a declared `https` endpoint fails.
 * The payload contains no nonce and no expiry. Replay protection, if needed, is
   the verifier's responsibility — for example by requiring a recent `height` or
   by tracking `payloadHash` values already seen.

@@ -49,6 +49,7 @@ const cases = [
       host: 'node.example.com',
       p2pPort: 7900,
       apiPort: 3000,
+      apiScheme: 'http',
     },
   },
   {
@@ -64,6 +65,7 @@ const cases = [
       host: '203.0.113.10',
       p2pPort: 7900,
       apiPort: 3000,
+      apiScheme: 'http',
     },
   },
   {
@@ -79,6 +81,7 @@ const cases = [
       host: '2001:db8::1',
       p2pPort: 7900,
       apiPort: 3000,
+      apiScheme: 'http',
     },
   },
   {
@@ -95,6 +98,7 @@ const cases = [
       host: 'a',
       p2pPort: 1,
       apiPort: 65535,
+      apiScheme: 'http',
     },
   },
   {
@@ -111,6 +115,23 @@ const cases = [
       host: 'ノード.example',
       p2pPort: 7900,
       apiPort: 3000,
+      apiScheme: 'http',
+    },
+  },
+  {
+    name: 'https-api',
+    description: 'REST API behind TLS: apiScheme https on the conventional 3001.',
+    payload: {
+      generationHash: GENERATION_HASH,
+      transportPublicKey: TRANSPORT_PUBLIC_KEY,
+      mainPublicKey: MAIN_PUBLIC_KEY,
+      height: 5000000n,
+      blockHash: BLOCK_HASH,
+      blockTimestamp: 1700000000000n,
+      host: 'secure.example.com',
+      p2pPort: 7900,
+      apiPort: 3001,
+      apiScheme: 'https',
     },
   },
 ];
@@ -124,6 +145,7 @@ const vectors = {
   hashAlgorithm: 'SHA3-256',
   signatureAlgorithm: 'Ed25519 (RFC 8032, SHA-512) - Symbol/Catapult compatible',
   signedData: 'SHA3-256 of the canonical payload binary (32 bytes)',
+  apiSchemeCodes: { http: 0, https: 1 },
   warning: 'TEST KEYS ONLY. These private keys are public; never use them for anything real.',
   keys: {
     transportPrivateKey: TRANSPORT_PRIVATE_KEY,
@@ -149,6 +171,7 @@ for (const testCase of cases) {
       host: testCase.payload.host,
       p2pPort: testCase.payload.p2pPort,
       apiPort: testCase.payload.apiPort,
+      apiScheme: testCase.payload.apiScheme,
     },
     hostByteLength: Buffer.byteLength(testCase.payload.host, 'utf8'),
     payloadByteLength: pkg.payloadHex.length / 2,

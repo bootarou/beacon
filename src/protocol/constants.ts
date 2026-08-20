@@ -41,6 +41,7 @@ export const UINT64_SIZE = 8;
 export const UINT16_SIZE = 2;
 export const HOST_LENGTH_SIZE = 2;
 export const PORT_SIZE = 2;
+export const API_SCHEME_SIZE = 1;
 export const SIGNATURE_SIZE = 64;
 
 // --- canonical offsets -----------------------------------------------------
@@ -59,16 +60,18 @@ export const OFFSET_HOST = 151;
 /** Fixed-size part that precedes the host bytes. */
 export const BEACON_HEADER_SIZE = OFFSET_HOST; // 151
 
-/** Fixed-size part that follows the host bytes: p2pPort + apiPort. */
-export const BEACON_TRAILER_SIZE = PORT_SIZE * 2; // 4
+/** Fixed-size part that follows the host bytes: p2pPort + apiPort + apiScheme. */
+export const BEACON_TRAILER_SIZE = PORT_SIZE * 2 + API_SCHEME_SIZE; // 5
 
 /** Everything except the host bytes. Total payload = this + hostLength. */
-export const BEACON_FIXED_SIZE = BEACON_HEADER_SIZE + BEACON_TRAILER_SIZE; // 155
+export const BEACON_FIXED_SIZE = BEACON_HEADER_SIZE + BEACON_TRAILER_SIZE; // 156
 
 /** `p2pPort` offset, relative to the start of the trailer. */
 export const TRAILER_OFFSET_P2P_PORT = 0;
 /** `apiPort` offset, relative to the start of the trailer. */
 export const TRAILER_OFFSET_API_PORT = PORT_SIZE;
+/** `apiScheme` offset, relative to the start of the trailer. */
+export const TRAILER_OFFSET_API_SCHEME = PORT_SIZE * 2;
 
 /** Absolute offset of `p2pPort` for a payload whose host is `hostLength` bytes. */
 export function offsetOfP2pPort(hostLength: number): number {
@@ -78,6 +81,11 @@ export function offsetOfP2pPort(hostLength: number): number {
 /** Absolute offset of `apiPort` for a payload whose host is `hostLength` bytes. */
 export function offsetOfApiPort(hostLength: number): number {
   return OFFSET_HOST + hostLength + TRAILER_OFFSET_API_PORT;
+}
+
+/** Absolute offset of `apiScheme` for a payload whose host is `hostLength` bytes. */
+export function offsetOfApiScheme(hostLength: number): number {
+  return OFFSET_HOST + hostLength + TRAILER_OFFSET_API_SCHEME;
 }
 
 // --- value limits ----------------------------------------------------------
@@ -114,10 +122,35 @@ export const MIN_PORT = 1;
 export const MAX_PORT = UINT16_MAX;
 
 /** Smallest legal canonical payload (1-byte host). */
-export const MIN_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MIN_HOST_BYTE_LENGTH; // 156
+export const MIN_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MIN_HOST_BYTE_LENGTH; // 157
 
 /** Largest legal canonical payload. */
-export const MAX_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH; // 667
+export const MAX_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH; // 668
+
+/**
+ * Wire codes for `apiScheme`.
+ *
+ * A Beacon states how its REST API must be reached, so a verifier never has to
+ * guess between http and https - guessing is what produces a mismatch. The
+ * value is a single byte; unknown codes are rejected rather than defaulted, so
+ * a future scheme can be added without a v1 parser silently mis-reading it.
+ */
+export const API_SCHEME_CODES = Object.freeze({
+  http: 0x00,
+  https: 0x01,
+} as const);
+
+/** Reverse lookup for {@link API_SCHEME_CODES}. */
+export const API_SCHEME_BY_CODE: Readonly<Record<number, 'http' | 'https'>> = Object.freeze({
+  0x00: 'http',
+  0x01: 'https',
+} as const);
+
+/** Every scheme name a v1 Beacon may declare. */
+export const SUPPORTED_API_SCHEMES: readonly ('http' | 'https')[] = Object.freeze([
+  'http',
+  'https',
+]);
 
 /** Hash algorithm applied to the canonical payload binary. */
 export const BEACON_HASH_ALGORITHM = 'SHA3-256';

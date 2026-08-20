@@ -1,6 +1,14 @@
 import type { BeaconValidationError } from '../errors.js';
 
 /**
+ * Transport scheme of the node's REST API.
+ *
+ * Stated explicitly so a verifier never has to guess between http and https -
+ * guessing is exactly what produces a scheme mismatch.
+ */
+export type BeaconApiScheme = 'http' | 'https';
+
+/**
  * Beacon Payload v1 - the canonical, signed statement made by a node.
  *
  * This is the decoded ("object") form. Its byte-exact counterpart is produced
@@ -42,10 +50,16 @@ export interface BeaconPayloadV1 {
    */
   p2pPort: number;
   /**
-   * REST API port. Together with `host` this is where a verifier can read the
-   * node's chain state to check the block fields above. 1..65535.
+   * REST API port. Together with `host` and `apiScheme` this is where a
+   * verifier can read the node's chain state to check the block fields above.
+   * 1..65535.
    */
   apiPort: number;
+  /**
+   * Scheme the REST API must be reached with: `http` or `https`. Use
+   * `beaconApiUrl` to build the base URL rather than concatenating by hand.
+   */
+  apiScheme: BeaconApiScheme;
 }
 
 /**
@@ -65,6 +79,8 @@ export interface BeaconPayloadV1Input {
   host: string;
   p2pPort: number | string;
   apiPort: number | string;
+  /** Case-insensitive: `HTTPS` is accepted and normalized to `https`. */
+  apiScheme: BeaconApiScheme | string;
 }
 
 /**
@@ -102,6 +118,8 @@ export interface BeaconFileV1 {
     p2pPort: number;
     /** REST API port, JSON number. */
     apiPort: number;
+    /** REST API scheme, lower-case `http` or `https`. */
+    apiScheme: BeaconApiScheme;
     transportPublicKey: string;
   };
   block: {

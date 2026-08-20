@@ -2,6 +2,7 @@ import { hexToBytes, bytesToHex } from '../utils/hex.js';
 import { utf8Encode, writeUint16LE, writeUint64LE } from '../utils/bytes.js';
 import { BeaconErrorCode } from '../errors.js';
 import {
+  API_SCHEME_CODES,
   BEACON_FIXED_SIZE,
   BEACON_MAGIC,
   BEACON_VERSION_V1,
@@ -18,6 +19,7 @@ import {
   OFFSET_VERSION,
   PUBLIC_KEY_SIZE,
   offsetOfApiPort,
+  offsetOfApiScheme,
   offsetOfP2pPort,
 } from './constants.js';
 import { normalizeBeaconPayload } from './validator.js';
@@ -41,11 +43,12 @@ import type { BeaconPayloadV1, BeaconPayloadV1Input } from './types.js';
  * 151    N   host                (UTF-8, no port)
  * 151+N  2   p2pPort             (uint16 LE)
  * 153+N  2   apiPort             (uint16 LE)
- * total = 155 + N
+ * 155+N  1   apiScheme           (uint8: 0x00 http, 0x01 https)
+ * total = 156 + N
  * ```
  *
  * This byte string is the only thing that is hashed and signed, so `host`,
- * `p2pPort` and `apiPort` are all covered by the signature.
+ * `p2pPort`, `apiPort` and `apiScheme` are all covered by the signature.
  */
 export function serializeBeaconPayload(
   payload: BeaconPayloadV1 | BeaconPayloadV1Input,
@@ -99,6 +102,7 @@ export function serializeBeaconPayload(
   buffer.set(hostBytes, OFFSET_HOST);
   writeUint16LE(buffer, offsetOfP2pPort(hostBytes.length), canonical.p2pPort);
   writeUint16LE(buffer, offsetOfApiPort(hostBytes.length), canonical.apiPort);
+  buffer[offsetOfApiScheme(hostBytes.length)] = API_SCHEME_CODES[canonical.apiScheme];
 
   return buffer;
 }

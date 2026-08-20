@@ -67,6 +67,7 @@ describe('createBeaconHash', () => {
       { ...payload, host: `beacon-${payload.host}` },
       { ...payload, p2pPort: payload.p2pPort + 1 },
       { ...payload, apiPort: payload.apiPort + 1 },
+      { ...payload, apiScheme: payload.apiScheme === 'http' ? 'https' : 'http' },
       {
         ...payload,
         blockHash: `${payload.blockHash.slice(0, 63)}${payload.blockHash.endsWith('8') ? '9' : '8'}`,

@@ -26,16 +26,18 @@ A Beacon is a signed statement made by a running Symbol/Catapult node:
 | Which node identity is it? | `transportPublicKey` |
 | Which main key is it associated with? | `mainPublicKey` |
 | Where does it claim to run? | `host`, `p2pPort` |
-| Where can its chain state be read? | `host`, `apiPort` |
+| Where can its chain state be read? | `host`, `apiPort`, `apiScheme` |
 | What chain state did it observe? | `height`, `blockHash`, `blockTimestamp` |
 
 A Beacon names **two** endpoints on one host: `host:p2pPort` is where the
-identity in `transportPublicKey` claims to operate, and `host:apiPort` is where
-a verifier can read the node's chain state to check the block fields.
-`mainPublicKey` is association information - it links the node to the party
-running it - and never signs anything.
+identity in `transportPublicKey` claims to operate, and
+`apiScheme://host:apiPort` is where a verifier can read the node's chain state
+to check the block fields. The scheme is part of the statement so a verifier
+never has to guess between http and https - guessing is what produces a
+mismatch. `mainPublicKey` is association information - it links the node to the
+party running it - and never signs anything.
 
-Those nine fields are packed into a fixed binary layout, hashed with SHA3-256,
+Those ten fields are packed into a fixed binary layout, hashed with SHA3-256,
 and signed with the node's **transport private key**. The result is a small,
 self-contained package that anyone can verify without a network connection.
 
@@ -108,6 +110,7 @@ interface BeaconPayloadV1 {
   host: string;               // UTF-8, 1..512 bytes, no port
   p2pPort: number;            // uint16, 1..65535
   apiPort: number;            // uint16, 1..65535
+  apiScheme: 'http' | 'https';
 }
 ```
 
@@ -136,13 +139,14 @@ Offset   Size   Field
 151      N      host             (UTF-8, no port)
 151+N    2      p2pPort          (uint16 LE)
 153+N    2      apiPort          (uint16 LE)
+155+N    1      apiScheme        (uint8: 00 http, 01 https)
 --------------------------------------
-Total = 155 + N
+Total = 156 + N
 ```
 
 `hostLength` counts UTF-8 **bytes**, not characters. The hash covers the whole
-binary including magic, version and both ports, so editing a port invalidates
-the signature.
+binary including magic, version, both ports and the scheme, so editing any of
+them - a `https` — `http` downgrade included - invalidates the signature.
 
 ---
 
@@ -168,6 +172,7 @@ const beacon = await createBeaconPackage(
     host: 'node.example.com',
     p2pPort: 7900,
     apiPort: 3000,
+    apiScheme: 'https',
   },
   signer,
 );
@@ -221,9 +226,15 @@ result.errors;                 // [{ code, message, field, details }, ...]
 
 if (result.valid) {
   const beacon = decodeBeaconFile(jsonTextOrObject); // throws if invalid
-  console.log(beacon.payload.host, beacon.payload.p2pPort, beacon.payload.apiPort);
+  beaconApiUrl(beacon.payload);      // "https://node.example.com:3001"
+  beaconP2pEndpoint(beacon.payload); // "node.example.com:7900"
 }
 ```
+
+Build endpoints with `beaconApiUrl` / `beaconP2pEndpoint` rather than
+concatenating by hand: they apply the signed scheme and bracket an IPv6 host
+(`https://[2001:db8::1]:3001`), which are the two ways a caller ends up
+contacting the wrong address.
 
 Every flag is reported separately so a UI can say *what* failed rather than just
 "invalid". No network access is involved at any point.
@@ -264,6 +275,7 @@ match the edited JSON is caught by the signature.
     "host": "node.example.com",
     "p2pPort": 7900,
     "apiPort": 3000,
+    "apiScheme": "http",
     "transportPublicKey": "298748...CFB7"
   },
   "block":    { "height": "12345678", "hash": "6E9E8B...D7E8", "timestamp": "1234567890123" },
@@ -273,8 +285,9 @@ match the edited JSON is caught by the signature.
 ```
 
 `height` and `timestamp` are decimal **strings** (JSON has no lossless uint64);
-`p2pPort` and `apiPort` are JSON **numbers**. `host` never carries a port: an
-IPv6 host is written bare, as `2001:db8::1`.
+`p2pPort` and `apiPort` are JSON **numbers**; `apiScheme` is `"http"` or
+`"https"`. `host` never carries a port or a scheme: an IPv6 host is written
+bare, as `2001:db8::1`.
 
 ---
 
@@ -292,6 +305,8 @@ IPv6 host is written bare, as `2001:db8::1`.
 
 **Verification** — `verifyBeaconSignature`, `verifySignature`
 
+**Endpoints** — `beaconApiUrl`, `beaconP2pEndpoint`, `formatHostPort`
+
 **Package** — `createBeaconPackage`, `prepareBeaconSigning`,
 `beaconPackageFromParts`, `parseBeaconPackage`, `validateBeaconPackage`
 (alias `verifyBeacon`), `assertValidBeaconPackage`, `compareReadablePayload`
@@ -300,7 +315,8 @@ IPv6 host is written bare, as `2001:db8::1`.
 `validateBeaconFile`, `parseBeaconFileJson`
 
 **Validation helpers** — `normalizeBeaconPayload`, `assertValidBeaconPayload`,
-`isValidBeaconPayload`, `normalizeHost`, `normalizePort`, `normalizeHash32`,
+`isValidBeaconPayload`, `normalizeHost`, `normalizePort`, `normalizeApiScheme`,
+`normalizeHash32`,
 `normalizePublicKey`, `normalizeUint64`, `normalizeSignatureHex`
 
 **Errors** — `BeaconError`, `BeaconErrorCode`, `isBeaconError`,
@@ -311,7 +327,8 @@ IPv6 host is written bare, as `2001:db8::1`.
 `readUint64LE`, `writeUint64LE`
 
 **Constants** — magic, version, every field offset and size, `offsetOfP2pPort`,
-`offsetOfApiPort`, `UINT64_MAX`, `MAX_HOST_BYTE_LENGTH`, `MIN_PORT`, `MAX_PORT`,
+`offsetOfApiPort`, `offsetOfApiScheme`, `API_SCHEME_CODES`, `UINT64_MAX`,
+`MAX_HOST_BYTE_LENGTH`, `MIN_PORT`, `MAX_PORT`,
 `MIN_PAYLOAD_SIZE`, `MAX_PAYLOAD_SIZE`, …
 
 ---
@@ -341,7 +358,7 @@ supported.
 ## Tests
 
 ```bash
-npm test          # vitest, 135 tests
+npm test          # vitest, 156 tests
 npm run typecheck # tsc --noEmit over src, test and scripts
 npm run build     # dist/esm + dist/cjs + dist/types
 npm run verify:all
@@ -354,18 +371,20 @@ Coverage includes:
 - round-trip identity for every vector;
 - reproduction of the frozen test vectors (hex, hash, signature, file);
 - a **single-bit flip at every byte of the payload**, each of which must invalidate;
-- tampering with magic, version, each field (`host`, `p2pPort` and `apiPort`
-  included), the hash, the signature, the JSON metadata alone, truncated
-  payloads and payloads with appended bytes;
+- tampering with magic, version, each field (`host`, `p2pPort`, `apiPort` and
+  `apiScheme` included), the hash, the signature, the JSON metadata alone,
+  truncated payloads and payloads with appended bytes;
 - host shapes that must be accepted (IPv4, FQDN, bare IPv6, IPv6 with a zone id,
   non-ASCII, punycode) and rejected (carrying a port, bracketed, empty, too long);
 - the port range boundaries, including the rejection of port 0;
+- `apiScheme` casing, every rejected scheme, and unknown scheme codes on the wire;
 - Symbol and RFC 8032 key-derivation vectors.
 
 ### Test vectors
 
 [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) contains five fixed
-cases (FQDN host, IPv4, bare IPv6, uint64/port boundary, multibyte host), each with its
+cases (FQDN host, IPv4, bare IPv6, uint64/port boundary, multibyte host, https
+API), each with its
 expected `payloadHex`, `payloadHash`, `signature` and Beacon File. They are the
 contract between implementations: BNL and BEYOND must reproduce them exactly.
 
@@ -392,8 +411,8 @@ BNL is the Beacon **producer**. Integration points:
 
 1. Read `generationHash`, `height`, `blockHash`, `blockTimestamp` from its own
    node (`/chain/info`, `/blocks/{height}`, `/node/info`), and `host`,
-   `p2pPort`, `apiPort` from the node configuration — BNL's adapter, not this
-   SDK.
+   `p2pPort`, `apiPort`, `apiScheme` from the node configuration — BNL's
+   adapter, not this SDK.
 2. Wrap the node's transport key in a `BeaconSigner` — either
    `createPrivateKeySigner` or a custom implementation backed by BNL's key
    store. The SDK never persists or logs the key.
@@ -412,7 +431,7 @@ BEYOND is the Beacon **verifier**. Integration points:
 2. `decodeBeaconFile(json)` to obtain the trusted payload once valid.
 3. Online checks go in a BEYOND-side adapter layered on top of the offline
    result: challenge `host:p2pPort` for the transport identity, then read
-   `host:apiPort` to compare `generationHash`, `height`, `blockHash` and
+   `beaconApiUrl(payload)` to compare `generationHash`, `height`, `blockHash` and
    `blockTimestamp` with the live chain. The SDK's API is designed to be that
    lower layer: it returns the decoded payload for you to cross-check, and never
    performs I/O itself. The intended flow is drawn out in section 12.1 of the

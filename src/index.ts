@@ -22,6 +22,9 @@ export {
 
 // --- protocol constants ---------------------------------------------------
 export {
+  API_SCHEME_BY_CODE,
+  API_SCHEME_CODES,
+  API_SCHEME_SIZE,
   BEACON_FILE_PROTOCOL,
   BEACON_HASH_ALGORITHM,
   BEACON_HEADER_SIZE,
@@ -55,8 +58,10 @@ export {
   PRIVATE_KEY_SIZE,
   PUBLIC_KEY_SIZE,
   SIGNATURE_SIZE,
+  SUPPORTED_API_SCHEMES,
   SUPPORTED_BEACON_VERSIONS,
   TRAILER_OFFSET_API_PORT,
+  TRAILER_OFFSET_API_SCHEME,
   TRAILER_OFFSET_P2P_PORT,
   UINT16_MAX,
   UINT16_SIZE,
@@ -64,11 +69,13 @@ export {
   UINT64_SIZE,
   VERSION_SIZE,
   offsetOfApiPort,
+  offsetOfApiScheme,
   offsetOfP2pPort,
 } from './protocol/constants.js';
 
 // --- types ----------------------------------------------------------------
 export type {
+  BeaconApiScheme,
   BeaconFileV1,
   BeaconPackageV1,
   BeaconPayloadV1,
@@ -87,9 +94,11 @@ export {
   deserializeBeaconPayloadFromHex,
   readBeaconVersion,
 } from './protocol/deserializer.js';
+export { beaconApiUrl, beaconP2pEndpoint, formatHostPort } from './protocol/endpoints.js';
 export {
   assertValidBeaconPayload,
   isValidBeaconPayload,
+  normalizeApiScheme,
   normalizeBeaconPayload,
   normalizeHash32,
   normalizeHost,

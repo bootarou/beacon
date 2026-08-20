@@ -92,6 +92,14 @@ function toPackageCandidate(file: Record<string, unknown>): FileCandidate {
     }
   }
 
+  if (node['apiScheme'] !== undefined && typeof node['apiScheme'] !== 'string') {
+    errors.push({
+      code: BeaconErrorCode.INVALID_API_SCHEME,
+      message: `node.apiScheme must be a string in a Beacon File, received ${typeof node['apiScheme']}`,
+      field: 'node.apiScheme',
+    });
+  }
+
   return {
     candidate: {
       version: file['version'],
@@ -108,6 +116,7 @@ function toPackageCandidate(file: Record<string, unknown>): FileCandidate {
         host: node['host'],
         p2pPort: node['p2pPort'],
         apiPort: node['apiPort'],
+        apiScheme: node['apiScheme'],
       },
     },
     errors,

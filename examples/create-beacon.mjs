@@ -8,7 +8,13 @@
  * configuration, and hold the transport private key in its own key store; the
  * SDK deliberately does none of that.
  */
-import { createBeaconPackage, createPrivateKeySigner, encodeBeaconFileJson } from '../dist/esm/index.js';
+import {
+  beaconApiUrl,
+  beaconP2pEndpoint,
+  createBeaconPackage,
+  createPrivateKeySigner,
+  encodeBeaconFileJson,
+} from '../dist/esm/index.js';
 
 // TEST KEY - never use a real transport private key in a script like this.
 const TRANSPORT_PRIVATE_KEY = '0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0';
@@ -25,10 +31,13 @@ const payload = {
   host: 'node.example.com',
   p2pPort: 7900,
   apiPort: 3000,
+  apiScheme: 'http',
 };
 
 const beacon = await createBeaconPackage(payload, signer);
 
+console.log('p2p        :', beaconP2pEndpoint(beacon.payload));
+console.log('api        :', beaconApiUrl(beacon.payload));
 console.log('payloadHex :', beacon.payloadHex);
 console.log('payloadHash:', beacon.payloadHash);
 console.log('signature  :', beacon.signature);

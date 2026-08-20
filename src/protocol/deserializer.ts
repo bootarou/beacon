@@ -2,6 +2,7 @@ import { BeaconError, BeaconErrorCode } from '../errors.js';
 import { bytesToHex, hexToBytes } from '../utils/hex.js';
 import { bytesEqual, readUint16LE, readUint64LE, utf8Decode } from '../utils/bytes.js';
 import {
+  API_SCHEME_BY_CODE,
   BEACON_FIXED_SIZE,
   BEACON_HEADER_SIZE,
   BEACON_MAGIC,
@@ -22,8 +23,10 @@ import {
   OFFSET_TRANSPORT_PUBLIC_KEY,
   OFFSET_VERSION,
   PUBLIC_KEY_SIZE,
+  SUPPORTED_API_SCHEMES,
   SUPPORTED_BEACON_VERSIONS,
   offsetOfApiPort,
+  offsetOfApiScheme,
   offsetOfP2pPort,
 } from './constants.js';
 import { normalizeHost, normalizePort } from './validator.js';
@@ -63,7 +66,7 @@ function assertMagic(bytes: Uint8Array): void {
  *
  * Every structural rule is enforced before any field is trusted: length
  * bounds, magic, supported version, the declared host length, UTF-8 validity,
- * port ranges, and the absence of trailing bytes.
+ * port ranges, the API scheme code, and the absence of trailing bytes.
  */
 export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
   if (!(bytes instanceof Uint8Array)) {
@@ -127,7 +130,7 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
   if (bytes.length > expectedLength) {
     throw new BeaconError(
       BeaconErrorCode.TRAILING_BYTES,
-      `payload carries ${bytes.length - expectedLength} unexpected trailing byte(s) after apiPort`,
+      `payload carries ${bytes.length - expectedLength} unexpected trailing byte(s) after apiScheme`,
       { expected: expectedLength, actual: bytes.length, offset: expectedLength },
     );
   }
@@ -143,6 +146,22 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     'apiPort',
     BeaconErrorCode.INVALID_API_PORT,
   );
+
+  const apiSchemeOffset = offsetOfApiScheme(hostLength);
+  const apiSchemeCode = bytes[apiSchemeOffset] as number;
+  const apiScheme = API_SCHEME_BY_CODE[apiSchemeCode];
+  if (apiScheme === undefined) {
+    throw new BeaconError(
+      BeaconErrorCode.INVALID_API_SCHEME,
+      `unknown apiScheme code 0x${apiSchemeCode.toString(16).padStart(2, '0')}; this build supports ${SUPPORTED_API_SCHEMES.join(', ')}`,
+      {
+        field: 'apiScheme',
+        offset: apiSchemeOffset,
+        expected: SUPPORTED_API_SCHEMES.join('|'),
+        actual: apiSchemeCode,
+      },
+    );
+  }
 
   return {
     generationHash: bytesToHex(
@@ -160,6 +179,7 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     host,
     p2pPort,
     apiPort,
+    apiScheme,
   };
 }
 

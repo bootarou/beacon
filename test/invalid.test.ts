@@ -13,6 +13,7 @@ import {
   deserializeBeaconPayloadFromHex,
   hexToBytes,
   offsetOfApiPort,
+  offsetOfApiScheme,
   offsetOfP2pPort,
   serializeBeaconPayload,
   validateBeaconFile,
@@ -73,16 +74,26 @@ describe('canonical binary rejection', () => {
     );
   });
 
-  it('rejects a payload cut off inside the port trailer', () => {
+  it('rejects a payload cut off inside the trailer', () => {
     const bytes = serializeBeaconPayload(payload);
-    // Everything up to and including the host, but only one of the two ports.
-    expectCode(
-      () => deserializeBeaconPayload(bytes.subarray(0, OFFSET_HOST + hostLength + 2)),
-      BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
-    );
+    // Cut after p2pPort, after apiPort, and one byte before apiScheme.
+    for (const trailerBytes of [0, 2, 4]) {
+      expectCode(
+        () => deserializeBeaconPayload(bytes.subarray(0, OFFSET_HOST + hostLength + trailerBytes)),
+        BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
+      );
+    }
   });
 
-  it('rejects trailing bytes appended after apiPort', () => {
+  it('rejects an unknown apiScheme code', () => {
+    for (const code of [0x02, 0x7f, 0xff]) {
+      const bytes = serializeBeaconPayload(payload);
+      bytes[offsetOfApiScheme(hostLength)] = code;
+      expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_API_SCHEME);
+    }
+  });
+
+  it('rejects trailing bytes appended after apiScheme', () => {
     const bytes = serializeBeaconPayload(payload);
     const extended = new Uint8Array(bytes.length + 1);
     extended.set(bytes, 0);
@@ -301,6 +312,48 @@ describe('port validation', () => {
   });
 });
 
+describe('apiScheme validation', () => {
+  it('accepts http and https in any casing', () => {
+    for (const [input, expected] of [
+      ['http', 'http'],
+      ['https', 'https'],
+      ['HTTP', 'http'],
+      ['HTTPS', 'https'],
+      ['HtTpS', 'https'],
+    ] as const) {
+      const decoded = deserializeBeaconPayload(
+        serializeBeaconPayload({ ...payload, apiScheme: input }),
+      );
+      expect(decoded.apiScheme, input).toBe(expected);
+    }
+  });
+
+  it('rejects any other scheme', () => {
+    for (const scheme of [
+      '',
+      'ftp',
+      'ws',
+      'wss',
+      'http:',
+      'http://',
+      'https ',
+      ' https',
+      'grpc',
+      0,
+      1,
+      true,
+      null,
+      undefined,
+      {},
+    ]) {
+      expectCode(
+        () => serializeBeaconPayload({ ...payload, apiScheme: scheme as string }),
+        BeaconErrorCode.INVALID_API_SCHEME,
+      );
+    }
+  });
+});
+
 describe('package validation rejection', () => {
   it('detects a single flipped bit anywhere in the payload', () => {
     const totalBytes = primaryCase.expected.payloadHex.length / 2;
@@ -325,6 +378,7 @@ describe('package validation rejection', () => {
       ['host', OFFSET_HOST, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
       ['p2pPort', offsetOfP2pPort(hostLength), BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
       ['apiPort', offsetOfApiPort(hostLength), BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
+      ['apiScheme', offsetOfApiScheme(hostLength), BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
     ];
 
     for (const [name, offset, code] of cases) {
@@ -383,6 +437,7 @@ describe('package validation rejection', () => {
       { host: 'attacker.example' },
       { p2pPort: 7901 },
       { apiPort: 3001 },
+      { apiScheme: 'https' },
       { height: '999' },
       { blockTimestamp: '0' },
       { blockHash: tamperHexByte(primaryCase.payload.blockHash, 0) },
@@ -444,6 +499,14 @@ describe('beacon file rejection', () => {
     expect(result.errors.map((error) => error.code)).toContain(BeaconErrorCode.INVALID_HEIGHT);
   });
 
+  it('rejects a non-string apiScheme in a beacon file', () => {
+    const file = clone(primaryCase.beaconFile) as unknown as { node: { apiScheme: unknown } };
+    file.node.apiScheme = 1;
+    const result = validateBeaconFile(file);
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((error) => error.code)).toContain(BeaconErrorCode.INVALID_API_SCHEME);
+  });
+
   it('rejects string ports (they must be JSON numbers)', () => {
     const file = clone(primaryCase.beaconFile) as unknown as {
       node: { p2pPort: unknown; apiPort: unknown };
@@ -470,6 +533,9 @@ describe('beacon file rejection', () => {
       }],
       ['node.apiPort', (file) => {
         file.node.apiPort = 3001;
+      }],
+      ['node.apiScheme', (file) => {
+        file.node.apiScheme = 'https';
       }],
       ['node.transportPublicKey', (file) => {
         file.node.transportPublicKey = tamperHexByte(file.node.transportPublicKey, 0);
@@ -540,6 +606,7 @@ describe('beacon file rejection', () => {
         host: file.node.host,
         p2pPort: file.node.p2pPort,
         apiPort: file.node.apiPort,
+        apiScheme: file.node.apiScheme,
       }),
     );
     file.proof.payloadHash = bytesToHex(

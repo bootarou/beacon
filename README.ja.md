@@ -26,16 +26,18 @@ Beacon は、稼働している Symbol/Catapult 系ノードが署名した宣�
 | どの Node Identity を持つか | `transportPublicKey` |
 | どの Main Key に関連付いているか | `mainPublicKey` |
 | どこで動作すると宣言しているか | `host`, `p2pPort` |
-| どこでチェーン状態を確認できるか | `host`, `apiPort` |
+| どこでチェーン状態を確認できるか | `host`, `apiPort`, `apiScheme` |
 | どの Block State を観測したか | `height`, `blockHash`, `blockTimestamp` |
 
 Beacon は 1 つの host に対して **2 つの接続先** を宣言します。`host:p2pPort` は
 `transportPublicKey` の Node Identity が動作していると主張する P2P 接続先、
-`host:apiPort` は検証者がそのノードのチェーン状態（Block 情報）を読み取るための
-REST API 接続先です。`mainPublicKey` は関連情報 — ノードとその運営に関わる主体を
-結び付け、複数ノードをまとめるための Identity 情報 — であり、署名には使いません。
+`apiScheme://host:apiPort` は検証者がそのノードのチェーン状態（Block 情報）を
+読み取るための REST API 接続先です。scheme を宣言に含めることで、検証者が http と
+https を推測する必要がなくなります — 推測こそがミスマッチの原因です。
+`mainPublicKey` は関連情報 — ノードとその運営に関わる主体を結び付け、複数ノードを
+まとめるための Identity 情報 — であり、署名には使いません。
 
-この 9 つのフィールドを固定バイナリ形式にまとめ、SHA3-256 でハッシュし、ノードの
+この 10 個のフィールドを固定バイナリ形式にまとめ、SHA3-256 でハッシュし、ノードの
 **Transport Private Key** で署名します。結果は小さく自己完結したパッケージとなり、
 ネットワーク接続なしで誰でも検証できます。
 
@@ -108,6 +110,7 @@ interface BeaconPayloadV1 {
   host: string;               // UTF-8、1〜512 bytes、port を含まない
   p2pPort: number;            // uint16、1〜65535
   apiPort: number;            // uint16、1〜65535
+  apiScheme: 'http' | 'https';
 }
 ```
 
@@ -136,13 +139,14 @@ Offset   Size   Field
 151      N      host             (UTF-8、port を含まない)
 151+N    2      p2pPort          (uint16 LE)
 153+N    2      apiPort          (uint16 LE)
+155+N    1      apiScheme        (uint8: 00 http, 01 https)
 --------------------------------------
-Total = 155 + N
+Total = 156 + N
 ```
 
 `hostLength` は文字数ではなく **UTF-8 の byte 数** です。Hash は magic、version、
-そして両方の Port を含むバイナリ全体を対象とするため、Port を書き換えれば署名検証は
-失敗します。
+両方の Port、そして scheme を含むバイナリ全体を対象とするため、いずれかを書き換えれば
+— `https` から `http` への降格を含めて — 署名検証は失敗します。
 
 ---
 
@@ -168,6 +172,7 @@ const beacon = await createBeaconPackage(
     host: 'node.example.com',
     p2pPort: 7900,
     apiPort: 3000,
+    apiScheme: 'https',
   },
   signer,
 );
@@ -221,9 +226,15 @@ result.errors;                 // [{ code, message, field, details }, ...]
 
 if (result.valid) {
   const beacon = decodeBeaconFile(jsonTextOrObject); // 不正なら throw
-  console.log(beacon.payload.host, beacon.payload.p2pPort, beacon.payload.apiPort);
+  beaconApiUrl(beacon.payload);      // "https://node.example.com:3001"
+  beaconP2pEndpoint(beacon.payload); // "node.example.com:7900"
 }
 ```
+
+接続先は手で連結せず `beaconApiUrl` / `beaconP2pEndpoint` で組み立ててください。
+署名済みの scheme を適用し、IPv6 host にブラケットを付けます
+（`https://[2001:db8::1]:3001`）。この 2 点が、誤った宛先へ接続してしまう典型的な
+原因だからです。
 
 各フラグは独立して返されるため、UI では単に「無効」ではなく *何が* 失敗したかを
 表示できます。処理のどの段階でもネットワークアクセスは発生しません。
@@ -264,6 +275,7 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
     "host": "node.example.com",
     "p2pPort": 7900,
     "apiPort": 3000,
+    "apiScheme": "http",
     "transportPublicKey": "298748...CFB7"
   },
   "block":    { "height": "12345678", "hash": "6E9E8B...D7E8", "timestamp": "1234567890123" },
@@ -273,8 +285,9 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
 ```
 
 `height` と `timestamp` は decimal **string** です（JSON では uint64 を欠損なく
-表現できないため）。`p2pPort` と `apiPort` は JSON の **number** です。`host` に
-port は含めません。IPv6 はブラケットなしの `2001:db8::1` 形式で記述します。
+表現できないため）。`p2pPort` と `apiPort` は JSON の **number**、`apiScheme` は
+`"http"` または `"https"` です。`host` に port と scheme は含めません。IPv6 は
+ブラケットなしの `2001:db8::1` 形式で記述します。
 
 ---
 
@@ -292,6 +305,8 @@ port は含めません。IPv6 はブラケットなしの `2001:db8::1` 形式�
 
 **Verification** — `verifyBeaconSignature`、`verifySignature`
 
+**Endpoints** — `beaconApiUrl`、`beaconP2pEndpoint`、`formatHostPort`
+
 **Package** — `createBeaconPackage`、`prepareBeaconSigning`、
 `beaconPackageFromParts`、`parseBeaconPackage`、`validateBeaconPackage`
 （別名 `verifyBeacon`）、`assertValidBeaconPackage`、`compareReadablePayload`
@@ -300,7 +315,8 @@ port は含めません。IPv6 はブラケットなしの `2001:db8::1` 形式�
 `validateBeaconFile`、`parseBeaconFileJson`
 
 **Validation helpers** — `normalizeBeaconPayload`、`assertValidBeaconPayload`、
-`isValidBeaconPayload`、`normalizeHost`、`normalizePort`、`normalizeHash32`、
+`isValidBeaconPayload`、`normalizeHost`、`normalizePort`、`normalizeApiScheme`、
+`normalizeHash32`、
 `normalizePublicKey`、`normalizeUint64`、`normalizeSignatureHex`
 
 **Errors** — `BeaconError`、`BeaconErrorCode`、`isBeaconError`、
@@ -311,7 +327,8 @@ port は含めません。IPv6 はブラケットなしの `2001:db8::1` 形式�
 `readUint64LE`、`writeUint64LE`
 
 **Constants** — magic、version、全フィールドの offset と size、`offsetOfP2pPort`、
-`offsetOfApiPort`、`UINT64_MAX`、`MAX_HOST_BYTE_LENGTH`、`MIN_PORT`、`MAX_PORT`、
+`offsetOfApiPort`、`offsetOfApiScheme`、`API_SCHEME_CODES`、`UINT64_MAX`、
+`MAX_HOST_BYTE_LENGTH`、`MIN_PORT`、`MAX_PORT`、
 `MIN_PAYLOAD_SIZE`、`MAX_PAYLOAD_SIZE` など
 
 ---
@@ -341,7 +358,7 @@ Node・Electron・ブラウザで同一に動作すること、そして必要�
 ## テスト
 
 ```bash
-npm test          # vitest、135 tests
+npm test          # vitest、156 tests
 npm run typecheck # src / test / scripts に対する tsc --noEmit
 npm run build     # dist/esm + dist/cjs + dist/types
 npm run verify:all
@@ -354,19 +371,20 @@ npm run verify:all
 - 全 Vector の round-trip 一致
 - 凍結された Test Vector の再現（hex、hash、signature、file）
 - **Payload の全バイトに対する 1 ビット反転**。そのすべてが無効になること
-- magic、version、各フィールド（`host`・`p2pPort`・`apiPort` を含む）、hash、
-  signature、JSON メタデータ単独、切断した Payload、末尾にデータを追加した Payload
-  の改変
+- magic、version、各フィールド（`host`・`p2pPort`・`apiPort`・`apiScheme` を含む）、
+  hash、signature、JSON メタデータ単独、切断した Payload、末尾にデータを追加した
+  Payload の改変
 - 受理すべき host の形（IPv4、FQDN、ブラケットなし IPv6、zone id 付き IPv6、
   非 ASCII、punycode）と、拒否すべき host（port 付き、ブラケット付き、空、超過長）
 - Port の境界値。port 0 を拒否することを含む
+- `apiScheme` の大文字小文字、拒否すべき scheme 全般、バイナリ上の未知 scheme code
 - Symbol および RFC 8032 の鍵導出 Vector
 
 ### Test Vector
 
 [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) には 5 つの固定ケース
-（FQDN host、IPv4、ブラケットなし IPv6、uint64 と Port の境界値、マルチバイト host）
-が含まれ、それぞれ期待値
+（FQDN host、IPv4、ブラケットなし IPv6、uint64 と Port の境界値、マルチバイト host、
+https API）が含まれ、それぞれ期待値
 として `payloadHex`、`payloadHash`、`signature`、Beacon File を持ちます。これは
 実装間の契約です。BNL と BEYOND はこれを完全に再現できなければなりません。
 
@@ -393,8 +411,8 @@ BNL は Beacon の **生成側** です。接続ポイント:
 
 1. 自ノードから `generationHash`、`height`、`blockHash`、`blockTimestamp` を取得
    （`/chain/info`、`/blocks/{height}`、`/node/info`）し、`host`・`p2pPort`・
-   `apiPort` をノード設定から読み取る。これは BNL 側のアダプタの担当であり、
-   この SDK は行いません。
+   `apiPort`・`apiScheme` をノード設定から読み取る。これは BNL 側のアダプタの
+   担当であり、この SDK は行いません。
 2. ノードの Transport Key を `BeaconSigner` でラップする。`createPrivateKeySigner`
    を使うか、BNL の鍵ストアを背後に持つ独自実装を用意する。SDK は鍵を永続化も
    ログ出力もしません。
@@ -411,8 +429,9 @@ BEYOND は Beacon の **検証側** です。接続ポイント:
    配列の code をそのまま UI に描画する。
 2. 有効と判定された後に `decodeBeaconFile(json)` で信頼できる Payload を取得する。
 3. オンライン検証はオフライン結果の上に積む BEYOND 側のアダプタで行う。
-   `host:p2pPort` に対して Transport Node Identity を確認し、`host:apiPort` の
-   REST API から `generationHash`・`height`・`blockHash`・`blockTimestamp` を取得
+   `host:p2pPort` に対して Transport Node Identity を確認し、
+   `beaconApiUrl(payload)` の REST API から
+   `generationHash`・`height`・`blockHash`・`blockTimestamp` を取得
    して照合する、という流れです。この SDK の API はその下層となるよう設計されており、
    照合用に decode 済み Payload を返すだけで、自身では I/O を一切行いません。
    想定フローは Protocol 仕様書の 12.1 節に図示しています。

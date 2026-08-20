@@ -2,6 +2,7 @@ import { BeaconError, BeaconErrorCode } from '../errors.js';
 import { normalizeHex } from '../utils/hex.js';
 import { utf8Encode } from '../utils/bytes.js';
 import {
+  API_SCHEME_CODES,
   HASH_SIZE,
   MAX_HOST_BYTE_LENGTH,
   MAX_PORT,
@@ -9,9 +10,10 @@ import {
   MIN_PORT,
   PUBLIC_KEY_SIZE,
   SIGNATURE_SIZE,
+  SUPPORTED_API_SCHEMES,
   UINT64_MAX,
 } from './constants.js';
-import type { BeaconPayloadV1, BeaconPayloadV1Input } from './types.js';
+import type { BeaconApiScheme, BeaconPayloadV1, BeaconPayloadV1Input } from './types.js';
 
 /** Canonical decimal: no sign, no leading zeros, no separators. */
 const DECIMAL_UINT64 = /^(0|[1-9][0-9]*)$/;
@@ -140,6 +142,32 @@ export function normalizePort(value: unknown, field: string, code: BeaconErrorCo
 }
 
 /**
+ * Validates the REST API scheme.
+ *
+ * Accepts `http` / `https` in any casing and returns the canonical lower-case
+ * form. Anything else - including a bare `//`, a URL, or an empty string - is
+ * rejected: a Beacon states its scheme, it never leaves it to be guessed.
+ */
+export function normalizeApiScheme(value: unknown): BeaconApiScheme {
+  if (typeof value !== 'string') {
+    throw new BeaconError(
+      BeaconErrorCode.INVALID_API_SCHEME,
+      `apiScheme must be a string, received ${typeof value}`,
+      { field: 'apiScheme', actual: typeof value },
+    );
+  }
+  const normalized = value.toLowerCase();
+  if (!(normalized in API_SCHEME_CODES)) {
+    throw new BeaconError(
+      BeaconErrorCode.INVALID_API_SCHEME,
+      `apiScheme must be one of ${SUPPORTED_API_SCHEMES.join(', ')}, received ${JSON.stringify(value)}`,
+      { field: 'apiScheme', expected: SUPPORTED_API_SCHEMES.join('|'), actual: value },
+    );
+  }
+  return normalized as BeaconApiScheme;
+}
+
+/**
  * Validates the host string.
  *
  * The host is free-form UTF-8: the protocol does not resolve, parse or
@@ -259,6 +287,7 @@ export function normalizeBeaconPayload(
     host: normalizeHost(input.host),
     p2pPort: normalizePort(input.p2pPort, 'p2pPort', BeaconErrorCode.INVALID_P2P_PORT),
     apiPort: normalizePort(input.apiPort, 'apiPort', BeaconErrorCode.INVALID_API_PORT),
+    apiScheme: normalizeApiScheme(input.apiScheme),
   };
 }
 

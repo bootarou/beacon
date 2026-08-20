@@ -19,6 +19,7 @@ export interface VectorCase {
     host: string;
     p2pPort: number;
     apiPort: number;
+    apiScheme: 'http' | 'https';
   };
   hostByteLength: number;
   payloadByteLength: number;
@@ -68,6 +69,7 @@ export function toPayload(testCase: VectorCase): BeaconPayloadV1 {
     host: testCase.payload.host,
     p2pPort: testCase.payload.p2pPort,
     apiPort: testCase.payload.apiPort,
+    apiScheme: testCase.payload.apiScheme,
   };
 }
 

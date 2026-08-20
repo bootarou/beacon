@@ -4,6 +4,7 @@ import {
   BEACON_FIXED_SIZE,
   BeaconError,
   BeaconErrorCode,
+  API_SCHEME_CODES,
   MAX_HOST_BYTE_LENGTH,
   OFFSET_BLOCK_HASH,
   OFFSET_BLOCK_TIMESTAMP,
@@ -16,6 +17,7 @@ import {
   bytesToHex,
   deserializeBeaconPayload,
   offsetOfApiPort,
+  offsetOfApiScheme,
   offsetOfP2pPort,
   readUint16LE,
   serializeBeaconPayload,
@@ -60,6 +62,7 @@ function buildExpectedHex(input: BeaconPayloadV1): string {
     hostBytes.toString('hex').toUpperCase(),
     uint16le(input.p2pPort),
     uint16le(input.apiPort),
+    API_SCHEME_CODES[input.apiScheme].toString(16).padStart(2, '0').toUpperCase(),
   ].join('');
 }
 
@@ -100,14 +103,35 @@ describe('serializeBeaconPayload', () => {
     );
     expect(readUint16LE(bytes, offsetOfP2pPort(hostLength))).toBe(payload.p2pPort);
     expect(readUint16LE(bytes, offsetOfApiPort(hostLength))).toBe(payload.apiPort);
+    expect(bytes[offsetOfApiScheme(hostLength)]).toBe(API_SCHEME_CODES[payload.apiScheme]);
     expect(bytes.length).toBe(BEACON_FIXED_SIZE + hostLength);
   });
 
-  it('places the ports immediately after the host', () => {
+  it('places the trailer immediately after the host', () => {
     const hostLength = Buffer.byteLength(payload.host, 'utf8');
     expect(offsetOfP2pPort(hostLength)).toBe(OFFSET_HOST + hostLength);
     expect(offsetOfApiPort(hostLength)).toBe(OFFSET_HOST + hostLength + 2);
-    expect(serializeBeaconPayload(payload).length).toBe(offsetOfApiPort(hostLength) + 2);
+    expect(offsetOfApiScheme(hostLength)).toBe(OFFSET_HOST + hostLength + 4);
+    expect(serializeBeaconPayload(payload).length).toBe(offsetOfApiScheme(hostLength) + 1);
+  });
+
+  it('encodes apiScheme as a single byte', () => {
+    const httpBytes = serializeBeaconPayload({ ...payload, host: 'a', apiScheme: 'http' });
+    const httpsBytes = serializeBeaconPayload({ ...payload, host: 'a', apiScheme: 'https' });
+
+    expect(httpBytes[offsetOfApiScheme(1)]).toBe(0x00);
+    expect(httpsBytes[offsetOfApiScheme(1)]).toBe(0x01);
+    expect(httpBytes.length).toBe(httpsBytes.length);
+    expect(deserializeBeaconPayload(httpsBytes).apiScheme).toBe('https');
+  });
+
+  it('normalizes apiScheme casing', () => {
+    expect(
+      serializeBeaconPayloadToHex({ ...payload, apiScheme: 'HTTPS' }),
+    ).toBe(serializeBeaconPayloadToHex({ ...payload, apiScheme: 'https' }));
+    expect(deserializeBeaconPayload(
+      serializeBeaconPayload({ ...payload, apiScheme: 'HtTp' }),
+    ).apiScheme).toBe('http');
   });
 
   it('writes uint64 fields little-endian', () => {
@@ -171,6 +195,7 @@ describe('serializeBeaconPayload', () => {
       host: primary.payload.host,
       p2pPort: String(primary.payload.p2pPort),
       apiPort: String(primary.payload.apiPort),
+      apiScheme: primary.payload.apiScheme.toUpperCase(),
     });
     expect(lenient).toBe(primary.expected.payloadHex);
   });
@@ -210,12 +235,13 @@ describe('deserializeBeaconPayload', () => {
     expect(decoded.blockHash).toBe(payload.blockHash.toUpperCase());
   });
 
-  it('returns bigint for uint64 fields and number for ports', () => {
+  it('returns bigint for uint64 fields, number for ports and a lower-case scheme', () => {
     const decoded = deserializeBeaconPayload(serializeBeaconPayload(payload));
     expect(typeof decoded.height).toBe('bigint');
     expect(typeof decoded.blockTimestamp).toBe('bigint');
     expect(typeof decoded.p2pPort).toBe('number');
     expect(typeof decoded.apiPort).toBe('number');
+    expect(decoded.apiScheme).toBe(payload.apiScheme);
   });
 
   it('throws BeaconError instances', () => {
