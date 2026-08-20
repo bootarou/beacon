@@ -1,0 +1,394 @@
+# Beacon SDK
+
+**Beacon Protocol v1** の独立した TypeScript 実装です。Canonical Binary
+Serialization、SHA3-256 による Payload Hash、Symbol 互換の Ed25519 署名、そして
+完全オフラインでの検証を提供します。
+
+*English version: [README.md](README.md)*
+
+このリポジトリは共通のベースライブラリです。**BNL、BEYOND、Electron、React、UI、
+REST クライアント、Blockchain クライアントのいずれにも依存しません**。ソケットを
+開くこともありません。BNL は Beacon の *生成* に、BEYOND は Beacon の *検証* に
+使用しますが、どちらの統合コードもここには含まれません。
+
+- プロトコル仕様: [`docs/beacon-protocol-v1.md`](docs/beacon-protocol-v1.md) — 正式仕様
+- 固定 Test Vector: [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) — 凍結済み
+
+---
+
+## Beacon とは
+
+Beacon は、稼働している Symbol/Catapult 系ノードが署名した宣言です。
+
+| 問い | フィールド |
+| --- | --- |
+| どの Network に属しているか | `generationHash` |
+| どの Node Identity を持つか | `transportPublicKey` |
+| どの Operator に属しているか | `mainPublicKey` |
+| どの Endpoint で動作すると宣言しているか | `endpoint` |
+| どの Block State を観測したか | `height`, `blockHash`, `blockTimestamp` |
+
+この 7 つのフィールドを固定バイナリ形式にまとめ、SHA3-256 でハッシュし、ノードの
+**Transport Private Key** で署名します。結果は小さく自己完結したパッケージとなり、
+ネットワーク接続なしで誰でも検証できます。
+
+有効な Beacon が証明するのは次の 1 点だけです。*「この Transport Private Key の
+保持者が、まさにこの内容に署名した」*。ノードが到達可能であること、Endpoint の
+申告が正しいこと、その Block が実在することは証明しません。それらはオンライン
+検証であり、この SDK ではなく BNL / BEYOND 側のアダプタの担当です。
+
+---
+
+## この SDK が行うこと
+
+```text
+Beacon Object
+    -> Canonical Binary Serialization
+    -> SHA3-256
+    -> Transport Key Signature
+    -> Beacon Package
+```
+
+および逆方向:
+
+```text
+Beacon Package
+    -> Parse
+    -> Hash 再計算
+    -> Signature 検証
+    -> Decoded Beacon
+```
+
+---
+
+## インストール
+
+```bash
+npm install @nftdrive/beacon-sdk
+```
+
+ESM / CommonJS の両ビルドと完全な型定義を同梱しています。
+
+```ts
+import { createBeaconPackage } from '@nftdrive/beacon-sdk';       // ESM
+const { createBeaconPackage } = require('@nftdrive/beacon-sdk');  // CommonJS
+```
+
+実行時依存は [`@noble/curves`](https://github.com/paulmillr/noble-curves) と
+[`@noble/hashes`](https://github.com/paulmillr/noble-hashes) のみです
+（[Crypto について](#crypto-について)を参照）。
+
+---
+
+## Beacon Package 構造
+
+```ts
+interface BeaconPackageV1 {
+  version: 1;
+  payload: BeaconPayloadV1; // 人間 / UI 向けの decoded representation
+  payloadHex: string;       // Canonical Binary — これが正本 (Source of Truth)
+  payloadHash: string;      // payloadHex の SHA3-256、32 bytes
+  signature: string;        // payloadHash への Ed25519 署名、64 bytes
+}
+
+interface BeaconPayloadV1 {
+  generationHash: string;     // 64 桁 HEX
+  transportPublicKey: string; // 64 桁 HEX
+  mainPublicKey: string;      // 64 桁 HEX
+  height: bigint;             // uint64
+  blockHash: string;          // 64 桁 HEX
+  blockTimestamp: bigint;     // uint64
+  endpoint: string;           // UTF-8、1〜512 bytes
+}
+```
+
+`protocol` と `version` は Payload のメンバーではありません。Canonical Binary 上の
+magic bytes と version byte として表現されます。
+
+---
+
+## Canonical Binary Format
+
+Little-endian、パディングなし。詳細は
+[`docs/beacon-protocol-v1.md`](docs/beacon-protocol-v1.md) を参照してください。
+
+```text
+Offset   Size   Field
+--------------------------------------
+0        4      magic  "BNLB"
+4        1      version 0x01
+5        32     generationHash
+37       32     transportPublicKey
+69       32     mainPublicKey
+101      8      height           (uint64 LE)
+109      32     blockHash
+141      8      blockTimestamp   (uint64 LE)
+149      2      endpointLength   (uint16 LE、UTF-8 byte 数)
+151      N      endpoint         (UTF-8)
+--------------------------------------
+Total = 151 + N
+```
+
+`endpointLength` は文字数ではなく **UTF-8 の byte 数** です。Hash は magic と
+version を含むバイナリ全体を対象とします。
+
+---
+
+## Beacon の生成
+
+```ts
+import {
+  createBeaconPackage,
+  createPrivateKeySigner,
+  encodeBeaconFileJson,
+} from '@nftdrive/beacon-sdk';
+
+const signer = createPrivateKeySigner(transportPrivateKey); // SDK は鍵を保存しません
+
+const beacon = await createBeaconPackage(
+  {
+    generationHash: '57F7DA...B2D6',
+    transportPublicKey: signer.getPublicKey(),
+    mainPublicKey: '86B114...CF71',
+    height: 12345678n,
+    blockHash: '6E9E8B...D7E8',
+    blockTimestamp: 1234567890123n,
+    endpoint: 'node.example.com:7900',
+  },
+  signer,
+);
+
+beacon.payloadHex;  // Canonical Binary の HEX
+beacon.payloadHash; // SHA3-256
+beacon.signature;   // Ed25519
+
+const json = encodeBeaconFileJson(beacon); // BEYOND へ渡せる形式
+```
+
+`createBeaconPackage` は、`transportPublicKey` が Signer の公開鍵と一致しない
+Payload への署名を拒否し、返す前に自身の署名を検証します。返される Package は
+freeze されています。
+
+### 外部 Signer / ハードウェア Signer
+
+`BeaconSigner` を実装したオブジェクトであれば何でも利用できます。SDK が秘密鍵
+そのものを必要とすることはありません。
+
+```ts
+interface BeaconSigner {
+  getPublicKey(): Promise<string> | string;
+  sign(hash: Uint8Array): Promise<Uint8Array> | Uint8Array; // 32 bytes hash → 64 bytes signature
+}
+```
+
+interface でラップできない Signer 向けには、2 段階の署名フローを用意しています。
+
+```ts
+const prepared = prepareBeaconSigning(payload); // 署名対象の payloadHash が得られる
+const signature = await yourSigner(prepared.payloadHash);
+const beacon = beaconPackageFromParts(prepared.payloadHex, signature);
+```
+
+---
+
+## Beacon の検証（オフライン）
+
+```ts
+import { validateBeaconFile, decodeBeaconFile } from '@nftdrive/beacon-sdk';
+
+const result = validateBeaconFile(jsonTextOrObject);
+
+result.valid;                  // 4 つの検査すべてに合格
+result.formatValid;            // payloadHex が v1 payload として decode できた
+result.payloadHashValid;       // 宣言された hash === 再計算した hash
+result.signatureValid;         // 再計算した hash に対して署名が検証できた
+result.metadataMatchesPayload; // 可読 JSON === decode した payloadHex
+result.errors;                 // [{ code, message, field, details }, ...]
+
+if (result.valid) {
+  const beacon = decodeBeaconFile(jsonTextOrObject); // 不正なら throw
+  console.log(beacon.payload.endpoint, beacon.payload.height);
+}
+```
+
+各フラグは独立して返されるため、UI では単に「無効」ではなく *何が* 失敗したかを
+表示できます。処理のどの段階でもネットワークアクセスは発生しません。
+
+最小限の boolean API も用意しています。
+
+```ts
+verifyBeaconSignature(payload, signature); // payload.transportPublicKey を使用
+```
+
+---
+
+## Source of Truth（正本）
+
+**`payloadHex` が Beacon そのものです。** 可読 JSON 部分はその射影であり、逆では
+ありません。
+
+Beacon File を読み込む際、SDK は `payloadHex` を decode し、hash を再計算し、その
+再計算した hash に対して署名を検証し、そのうえで可読メタデータを比較します。相違が
+あれば `METADATA_PAYLOAD_MISMATCH` となり結果は無効です。可読部から `payloadHex`
+を再生成することは決してありません。それを許せば、JSON を編集した者が Beacon を
+書き換えられてしまうためです。
+
+JSON の編集はメタデータ比較で検出され、編集後の JSON に合わせて `payloadHex` を
+書き換える行為は署名検証で検出されます。
+
+---
+
+## Beacon File 形式
+
+```json
+{
+  "protocol": "BNL_BEACON",
+  "version": 1,
+  "network":  { "generationHash": "57F7DA...B2D6" },
+  "operator": { "mainPublicKey": "86B114...CF71" },
+  "node":     { "endpoint": "node.example.com:7900", "transportPublicKey": "298748...CFB7" },
+  "block":    { "height": "12345678", "hash": "6E9E8B...D7E8", "timestamp": "1234567890123" },
+  "proof":    { "payloadHash": "E62244...5125", "signature": "BCAF82...610B" },
+  "payloadHex": "424E4C4201..."
+}
+```
+
+`height` と `timestamp` は decimal **string** です。JSON では uint64 を欠損なく
+表現できないためです。
+
+---
+
+## Public API
+
+**Serialization** — `serializeBeaconPayload`（別名 `serializeBeacon`）、
+`serializeBeaconPayloadToHex`、`deserializeBeaconPayload`（別名
+`deserializeBeacon`）、`deserializeBeaconPayloadFromHex`、`readBeaconVersion`
+
+**Hashing** — `createBeaconHash`、`createBeaconHashHex`、`hashPayloadBytes`、
+`sha3_256`、`sha3_256Hex`
+
+**Signing** — `createPrivateKeySigner`、`LocalBeaconSigner`、
+`deriveTransportPublicKey`、`signBeacon`、`signBeaconToHex`、`isBeaconSigner`
+
+**Verification** — `verifyBeaconSignature`、`verifySignature`
+
+**Package** — `createBeaconPackage`、`prepareBeaconSigning`、
+`beaconPackageFromParts`、`parseBeaconPackage`、`validateBeaconPackage`
+（別名 `verifyBeacon`）、`assertValidBeaconPackage`、`compareReadablePayload`
+
+**File** — `encodeBeaconFile`、`encodeBeaconFileJson`、`decodeBeaconFile`、
+`validateBeaconFile`、`parseBeaconFileJson`
+
+**Validation helpers** — `normalizeBeaconPayload`、`assertValidBeaconPayload`、
+`isValidBeaconPayload`、`normalizeEndpoint`、`normalizeHash32`、
+`normalizePublicKey`、`normalizeUint64`、`normalizeSignatureHex`
+
+**Errors** — `BeaconError`、`BeaconErrorCode`、`isBeaconError`、
+`toValidationError`
+
+**Utilities** — `hexToBytes`、`bytesToHex`、`isHexString`、`normalizeHex`、
+`utf8Encode`、`utf8Decode`、`bytesEqual`、`readUint64LE`、`writeUint64LE`
+
+**Constants** — magic、version、全フィールドの offset と size、`UINT64_MAX`、
+`MAX_ENDPOINT_BYTE_LENGTH`、`MIN_PAYLOAD_SIZE`、`MAX_PAYLOAD_SIZE` など
+
+---
+
+## Crypto について
+
+| 用途 | アルゴリズム | ライブラリ |
+| --- | --- | --- |
+| Payload Hash | SHA3-256 (FIPS 202) | `@noble/hashes/sha3` |
+| Signature | Ed25519 (RFC 8032, SHA-512) | `@noble/curves/ed25519` |
+
+Symbol/Catapult は標準 Ed25519 で署名し SHA3-256 でハッシュするため、Symbol の
+Key Pair をそのまま使用できます。テストでこれを固定しています。Symbol 公式テスト鍵
+`575DBB…04CED` は `2E8341…6EC6F` を導出し、RFC 8032 のテスト鍵は RFC 記載の公開鍵を
+導出します。
+
+これらのライブラリを選んだ理由: 監査済みであること、依存がないこと
+（`@noble/curves` は `@noble/hashes` のみを参照）、ESM と CJS の両方を提供すること、
+Node・Electron・ブラウザで同一に動作すること、そして必要な 2 つのプリミティブだけを
+公開していること（鍵管理もアドレス形式もノードクライアントも含まない）。
+`symbol-sdk` は採用していません。WASM バイナリ、mnemonic ライブラリ、REST
+クライアントを引き込むことになり、それらを一切持たないことが目的である本パッケージと
+相反するためです。NIS1 の Keccak ベースの方式は意図的にサポートしていません。
+
+---
+
+## テスト
+
+```bash
+npm test          # vitest、122 tests
+npm run typecheck # src / test / scripts に対する tsc --noEmit
+npm run build     # dist/esm + dist/cjs + dist/types
+npm run verify:all
+```
+
+テストの対象:
+
+- Canonical Binary をテスト側で **手組み** して Serializer と突き合わせる
+  （offset や endianness のバグが自己証明にならないようにするため）
+- 全 Vector の round-trip 一致
+- 凍結された Test Vector の再現（hex、hash、signature、file）
+- **Payload の全バイトに対する 1 ビット反転**。そのすべてが無効になること
+- magic、version、各フィールド、hash、signature、JSON メタデータ単独、切断した
+  Payload、末尾にデータを追加した Payload の改変
+- Symbol および RFC 8032 の鍵導出 Vector
+
+### Test Vector
+
+[`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) には 5 つの固定ケース
+（FQDN、IPv4、IPv6、uint64 境界値、マルチバイト endpoint）が含まれ、それぞれ期待値
+として `payloadHex`、`payloadHash`、`signature`、Beacon File を持ちます。これは
+実装間の契約です。BNL と BEYOND はこれを完全に再現できなければなりません。
+
+Vector は **凍結** されています。`npm run vectors:generate` は意図的なプロトコル
+変更のためだけに存在します。失敗するテストを通すために実行してはいけません。
+
+このファイル内の秘密鍵は公開されたテスト鍵です。実運用には絶対に使用しないで
+ください。
+
+---
+
+## サンプル
+
+```bash
+npm run example:create   # Beacon を生成し Beacon File を出力する
+npm run example:verify   # Beacon File をオフライン検証し、続けて改竄版を検証する
+```
+
+---
+
+## BNL との将来的な関係
+
+BNL は Beacon の **生成側** です。接続ポイント:
+
+1. 自ノードから `generationHash`、`height`、`blockHash`、`blockTimestamp` を取得
+   （`/chain/info`、`/blocks/{height}`、`/node/info`）。これは BNL 側のアダプタの
+   担当であり、この SDK は行いません。
+2. ノードの Transport Key を `BeaconSigner` でラップする。`createPrivateKeySigner`
+   を使うか、BNL の鍵ストアを背後に持つ独自実装を用意する。SDK は鍵を永続化も
+   ログ出力もしません。
+3. `createBeaconPackage(payload, signer)` を呼び、`encodeBeaconFileJson` で出力する。
+
+このリポジトリは BNL について何も知りませんし、BNL へコードをコピーする必要も
+ありません。ビルド済みパッケージに依存してください。
+
+## BEYOND との将来的な関係
+
+BEYOND は Beacon の **検証側** です。接続ポイント:
+
+1. オフライン判定には `validateBeaconFile(json)` を使用し、4 つのフラグと `errors`
+   配列の code をそのまま UI に描画する。
+2. 有効と判定された後に `decodeBeaconFile(json)` で信頼できる Payload を取得する。
+3. オンライン検証（Endpoint の解決、`blockHash` とチェーンの照合、鮮度チェック）は、
+   オフライン結果の上に積む BEYOND 側のアダプタで行う。この SDK の API はその下層
+   となるよう設計されており、照合用に decode 済み Payload を返すだけで、自身では
+   I/O を一切行いません。
+
+## スコープ外
+
+BNL / BEYOND への統合、UI、Electron、Node discovery、Beacon の自動発信、Daily
+Anchor、Blockchain transaction、Metadata transaction、REST API、Database、Beacon
+Explorer、IP 検証、到達性検証は含みません。

@@ -4,6 +4,8 @@ A standalone TypeScript implementation of **Beacon Protocol v1**: canonical
 binary serialization, SHA3-256 payload hashing, Symbol-compatible Ed25519
 signing, and fully offline verification.
 
+*日本語版: [README.ja.md](README.ja.md)*
+
 This repository is the shared base library. It has **no dependency on BNL,
 BEYOND, Electron, React, any UI, any REST client or any blockchain client**, and
 it never opens a socket. BNL will use it to *produce* Beacons; BEYOND will use

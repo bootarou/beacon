@@ -20,7 +20,8 @@
     "dist",
     "docs",
     "test/vectors",
-    "README.md"
+    "README.md",
+    "README.ja.md"
   ],
   "engines": {
     "node": ">=18"
