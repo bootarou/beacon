@@ -16,16 +16,36 @@ export interface BeaconPayloadV1 {
   generationHash: string;
   /** Node transport public key, 32 bytes hex. The Beacon signer identity. */
   transportPublicKey: string;
-  /** Operator main public key, 32 bytes hex. */
+  /**
+   * Node main public key, 32 bytes hex.
+   *
+   * Association information: it links the node to the party running it and
+   * lets several nodes be grouped under one identity. It is not by itself
+   * proof of any legal or organizational operator, and it is never used to
+   * sign a Beacon - that is always the transport key.
+   */
   mainPublicKey: string;
   /** Observed block height, unsigned 64-bit. */
   height: bigint;
   /** Observed block hash, 32 bytes hex. */
   blockHash: string;
-  /** Observed block timestamp, unsigned 64-bit (chain time, milliseconds). */
+  /** Observed block timestamp, unsigned 64-bit (chain time). */
   blockTimestamp: bigint;
-  /** Declared endpoint, UTF-8. e.g. `node.example.com:7900`. */
-  endpoint: string;
+  /**
+   * Host the node declares, without a port: an IPv4 literal, a bare IPv6
+   * literal (no brackets), or a DNS name. UTF-8, 1..512 bytes.
+   */
+  host: string;
+  /**
+   * P2P / transport port. Together with `host` this is the endpoint at which
+   * the identity in `transportPublicKey` claims to operate. 1..65535.
+   */
+  p2pPort: number;
+  /**
+   * REST API port. Together with `host` this is where a verifier can read the
+   * node's chain state to check the block fields above. 1..65535.
+   */
+  apiPort: number;
 }
 
 /**
@@ -42,7 +62,9 @@ export interface BeaconPayloadV1Input {
   height: bigint | number | string;
   blockHash: string;
   blockTimestamp: bigint | number | string;
-  endpoint: string;
+  host: string;
+  p2pPort: number | string;
+  apiPort: number | string;
 }
 
 /**
@@ -74,7 +96,12 @@ export interface BeaconFileV1 {
     mainPublicKey: string;
   };
   node: {
-    endpoint: string;
+    /** Host without a port. */
+    host: string;
+    /** P2P / transport port, JSON number. */
+    p2pPort: number;
+    /** REST API port, JSON number. */
+    apiPort: number;
     transportPublicKey: string;
   };
   block: {

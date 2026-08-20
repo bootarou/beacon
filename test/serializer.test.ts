@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BEACON_HEADER_SIZE,
+  BEACON_FIXED_SIZE,
   BeaconError,
   BeaconErrorCode,
-  MAX_ENDPOINT_BYTE_LENGTH,
+  MAX_HOST_BYTE_LENGTH,
   OFFSET_BLOCK_HASH,
   OFFSET_BLOCK_TIMESTAMP,
-  OFFSET_ENDPOINT,
-  OFFSET_ENDPOINT_LENGTH,
   OFFSET_GENERATION_HASH,
   OFFSET_HEIGHT,
+  OFFSET_HOST,
+  OFFSET_HOST_LENGTH,
   OFFSET_MAIN_PUBLIC_KEY,
   OFFSET_TRANSPORT_PUBLIC_KEY,
   bytesToHex,
   deserializeBeaconPayload,
+  offsetOfApiPort,
+  offsetOfP2pPort,
+  readUint16LE,
   serializeBeaconPayload,
   serializeBeaconPayloadToHex,
   type BeaconPayloadV1,
@@ -37,11 +40,12 @@ function buildExpectedHex(input: BeaconPayloadV1): string {
     }
     return out.toUpperCase();
   };
-  const endpointBytes = Buffer.from(input.endpoint, 'utf8');
-  const endpointLength = endpointBytes.length;
-  const uint16le = `${(endpointLength & 0xff).toString(16).padStart(2, '0')}${((endpointLength >> 8) & 0xff)
-    .toString(16)
-    .padStart(2, '0')}`.toUpperCase();
+  const uint16le = (value: number): string =>
+    `${(value & 0xff).toString(16).padStart(2, '0')}${((value >> 8) & 0xff)
+      .toString(16)
+      .padStart(2, '0')}`.toUpperCase();
+
+  const hostBytes = Buffer.from(input.host, 'utf8');
 
   return [
     '424E4C42', // magic "BNLB"
@@ -52,8 +56,10 @@ function buildExpectedHex(input: BeaconPayloadV1): string {
     uint64le(input.height),
     input.blockHash,
     uint64le(input.blockTimestamp),
-    uint16le,
-    endpointBytes.toString('hex').toUpperCase(),
+    uint16le(hostBytes.length),
+    hostBytes.toString('hex').toUpperCase(),
+    uint16le(input.p2pPort),
+    uint16le(input.apiPort),
   ].join('');
 }
 
@@ -72,6 +78,7 @@ describe('serializeBeaconPayload', () => {
 
   it('places every field at the offset the specification requires', () => {
     const bytes = serializeBeaconPayload(payload);
+    const hostLength = Buffer.byteLength(payload.host, 'utf8');
 
     expect(bytesToHex(bytes.subarray(0, 4))).toBe('424E4C42');
     expect(bytes[4]).toBe(0x01);
@@ -87,7 +94,20 @@ describe('serializeBeaconPayload', () => {
     expect(bytesToHex(bytes.subarray(OFFSET_BLOCK_HASH, OFFSET_BLOCK_HASH + 32))).toBe(
       payload.blockHash,
     );
-    expect(bytes.length).toBe(BEACON_HEADER_SIZE + Buffer.byteLength(payload.endpoint, 'utf8'));
+    expect(readUint16LE(bytes, OFFSET_HOST_LENGTH)).toBe(hostLength);
+    expect(Buffer.from(bytes.subarray(OFFSET_HOST, OFFSET_HOST + hostLength)).toString('utf8')).toBe(
+      payload.host,
+    );
+    expect(readUint16LE(bytes, offsetOfP2pPort(hostLength))).toBe(payload.p2pPort);
+    expect(readUint16LE(bytes, offsetOfApiPort(hostLength))).toBe(payload.apiPort);
+    expect(bytes.length).toBe(BEACON_FIXED_SIZE + hostLength);
+  });
+
+  it('places the ports immediately after the host', () => {
+    const hostLength = Buffer.byteLength(payload.host, 'utf8');
+    expect(offsetOfP2pPort(hostLength)).toBe(OFFSET_HOST + hostLength);
+    expect(offsetOfApiPort(hostLength)).toBe(OFFSET_HOST + hostLength + 2);
+    expect(serializeBeaconPayload(payload).length).toBe(offsetOfApiPort(hostLength) + 2);
   });
 
   it('writes uint64 fields little-endian', () => {
@@ -100,27 +120,47 @@ describe('serializeBeaconPayload', () => {
     ]);
   });
 
-  it('supports the full uint64 range', () => {
+  it('writes uint16 fields little-endian', () => {
+    const bytes = serializeBeaconPayload({ ...payload, host: 'a', p2pPort: 7900, apiPort: 3000 });
+    // 7900 = 0x1EDC -> DC 1E ; 3000 = 0x0BB8 -> B8 0B
+    expect(Array.from(bytes.subarray(offsetOfP2pPort(1), offsetOfP2pPort(1) + 2))).toEqual([
+      0xdc, 0x1e,
+    ]);
+    expect(Array.from(bytes.subarray(offsetOfApiPort(1), offsetOfApiPort(1) + 2))).toEqual([
+      0xb8, 0x0b,
+    ]);
+    expect(Array.from(bytes.subarray(OFFSET_HOST_LENGTH, OFFSET_HOST_LENGTH + 2))).toEqual([1, 0]);
+  });
+
+  it('supports the full uint64 range and the full port range', () => {
     const max = 18446744073709551615n;
-    const bytes = serializeBeaconPayload({ ...payload, height: max, blockTimestamp: max });
+    const bytes = serializeBeaconPayload({
+      ...payload,
+      height: max,
+      blockTimestamp: max,
+      p2pPort: 1,
+      apiPort: 65535,
+    });
     expect(Array.from(bytes.subarray(OFFSET_HEIGHT, OFFSET_HEIGHT + 8))).toEqual(
       new Array(8).fill(255),
     );
-    expect(deserializeBeaconPayload(bytes).height).toBe(max);
+
+    const decoded = deserializeBeaconPayload(bytes);
+    expect(decoded.height).toBe(max);
+    expect(decoded.p2pPort).toBe(1);
+    expect(decoded.apiPort).toBe(65535);
   });
 
-  it('writes endpointLength as a UTF-8 byte count, not a character count', () => {
-    const endpoint = 'ノード.example:7900';
-    const bytes = serializeBeaconPayload({ ...payload, endpoint });
-    const declared =
-      (bytes[OFFSET_ENDPOINT_LENGTH] as number) | ((bytes[OFFSET_ENDPOINT_LENGTH + 1] as number) << 8);
+  it('writes hostLength as a UTF-8 byte count, not a character count', () => {
+    const host = 'ノード.example';
+    const bytes = serializeBeaconPayload({ ...payload, host });
 
-    expect(endpoint.length).toBe(16);
-    expect(declared).toBe(22);
-    expect(Buffer.from(bytes.subarray(OFFSET_ENDPOINT)).toString('utf8')).toBe(endpoint);
+    expect(host.length).toBe(11);
+    expect(readUint16LE(bytes, OFFSET_HOST_LENGTH)).toBe(17);
+    expect(Buffer.from(bytes.subarray(OFFSET_HOST, OFFSET_HOST + 17)).toString('utf8')).toBe(host);
   });
 
-  it('accepts lower-case hex and decimal-string uint64 input', () => {
+  it('accepts lower-case hex, decimal-string uint64 and decimal-string ports', () => {
     const lenient = serializeBeaconPayloadToHex({
       generationHash: primary.payload.generationHash.toLowerCase(),
       transportPublicKey: primary.payload.transportPublicKey.toLowerCase(),
@@ -128,24 +168,26 @@ describe('serializeBeaconPayload', () => {
       height: primary.payload.height,
       blockHash: primary.payload.blockHash.toLowerCase(),
       blockTimestamp: primary.payload.blockTimestamp,
-      endpoint: primary.payload.endpoint,
+      host: primary.payload.host,
+      p2pPort: String(primary.payload.p2pPort),
+      apiPort: String(primary.payload.apiPort),
     });
     expect(lenient).toBe(primary.expected.payloadHex);
   });
 
-  it('rejects an endpoint longer than the protocol maximum', () => {
+  it('rejects a host longer than the protocol maximum', () => {
     expect(() =>
-      serializeBeaconPayload({ ...payload, endpoint: 'a'.repeat(MAX_ENDPOINT_BYTE_LENGTH + 1) }),
+      serializeBeaconPayload({ ...payload, host: 'a'.repeat(MAX_HOST_BYTE_LENGTH + 1) }),
     ).toThrowError(
-      expect.objectContaining({ code: BeaconErrorCode.INVALID_ENDPOINT }) as unknown as Error,
+      expect.objectContaining({ code: BeaconErrorCode.INVALID_HOST }) as unknown as Error,
     );
   });
 
-  it('accepts an endpoint of exactly the maximum length', () => {
-    const endpoint = 'a'.repeat(MAX_ENDPOINT_BYTE_LENGTH);
-    const bytes = serializeBeaconPayload({ ...payload, endpoint });
-    expect(bytes.length).toBe(BEACON_HEADER_SIZE + MAX_ENDPOINT_BYTE_LENGTH);
-    expect(deserializeBeaconPayload(bytes).endpoint).toBe(endpoint);
+  it('accepts a host of exactly the maximum length', () => {
+    const host = 'a'.repeat(MAX_HOST_BYTE_LENGTH);
+    const bytes = serializeBeaconPayload({ ...payload, host });
+    expect(bytes.length).toBe(BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH);
+    expect(deserializeBeaconPayload(bytes).host).toBe(host);
   });
 });
 
@@ -168,10 +210,12 @@ describe('deserializeBeaconPayload', () => {
     expect(decoded.blockHash).toBe(payload.blockHash.toUpperCase());
   });
 
-  it('returns bigint for uint64 fields', () => {
+  it('returns bigint for uint64 fields and number for ports', () => {
     const decoded = deserializeBeaconPayload(serializeBeaconPayload(payload));
     expect(typeof decoded.height).toBe('bigint');
     expect(typeof decoded.blockTimestamp).toBe('bigint');
+    expect(typeof decoded.p2pPort).toBe('number');
+    expect(typeof decoded.apiPort).toBe('number');
   });
 
   it('throws BeaconError instances', () => {

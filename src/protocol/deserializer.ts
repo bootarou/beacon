@@ -1,29 +1,32 @@
 import { BeaconError, BeaconErrorCode } from '../errors.js';
 import { bytesToHex, hexToBytes } from '../utils/hex.js';
-import { bytesEqual, readUint64LE, utf8Decode } from '../utils/bytes.js';
+import { bytesEqual, readUint16LE, readUint64LE, utf8Decode } from '../utils/bytes.js';
 import {
+  BEACON_FIXED_SIZE,
   BEACON_HEADER_SIZE,
   BEACON_MAGIC,
   BEACON_MAGIC_ASCII,
   BEACON_VERSION_V1,
   HASH_SIZE,
-  MAX_ENDPOINT_BYTE_LENGTH,
+  MAX_HOST_BYTE_LENGTH,
   MAX_PAYLOAD_SIZE,
   MIN_PAYLOAD_SIZE,
   OFFSET_BLOCK_HASH,
   OFFSET_BLOCK_TIMESTAMP,
-  OFFSET_ENDPOINT,
-  OFFSET_ENDPOINT_LENGTH,
   OFFSET_GENERATION_HASH,
   OFFSET_HEIGHT,
+  OFFSET_HOST,
+  OFFSET_HOST_LENGTH,
   OFFSET_MAGIC,
   OFFSET_MAIN_PUBLIC_KEY,
   OFFSET_TRANSPORT_PUBLIC_KEY,
   OFFSET_VERSION,
   PUBLIC_KEY_SIZE,
   SUPPORTED_BEACON_VERSIONS,
+  offsetOfApiPort,
+  offsetOfP2pPort,
 } from './constants.js';
-import { normalizeEndpoint } from './validator.js';
+import { normalizeHost, normalizePort } from './validator.js';
 import type { BeaconPayloadV1 } from './types.js';
 
 /** Reads the version byte without decoding the rest. Useful for dispatching. */
@@ -59,15 +62,12 @@ function assertMagic(bytes: Uint8Array): void {
  * Parses the canonical Beacon Payload v1 binary.
  *
  * Every structural rule is enforced before any field is trusted: length
- * bounds, magic, supported version, the declared endpoint length, UTF-8
- * validity, and the absence of trailing bytes.
+ * bounds, magic, supported version, the declared host length, UTF-8 validity,
+ * port ranges, and the absence of trailing bytes.
  */
 export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
   if (!(bytes instanceof Uint8Array)) {
-    throw new BeaconError(
-      BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
-      'payload must be a Uint8Array',
-    );
+    throw new BeaconError(BeaconErrorCode.INVALID_PAYLOAD_LENGTH, 'payload must be a Uint8Array');
   }
   if (bytes.length < MIN_PAYLOAD_SIZE) {
     throw new BeaconError(
@@ -95,46 +95,53 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     );
   }
 
-  const endpointLength =
-    (bytes[OFFSET_ENDPOINT_LENGTH] as number) | ((bytes[OFFSET_ENDPOINT_LENGTH + 1] as number) << 8);
+  const hostLength = readUint16LE(bytes, OFFSET_HOST_LENGTH);
 
-  if (endpointLength === 0) {
-    throw new BeaconError(BeaconErrorCode.INVALID_ENDPOINT, 'endpointLength must not be zero', {
-      field: 'endpointLength',
-      offset: OFFSET_ENDPOINT_LENGTH,
+  if (hostLength === 0) {
+    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'hostLength must not be zero', {
+      field: 'hostLength',
+      offset: OFFSET_HOST_LENGTH,
     });
   }
-  if (endpointLength > MAX_ENDPOINT_BYTE_LENGTH) {
+  if (hostLength > MAX_HOST_BYTE_LENGTH) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      `endpointLength ${endpointLength} exceeds the protocol maximum of ${MAX_ENDPOINT_BYTE_LENGTH}`,
+      BeaconErrorCode.INVALID_HOST,
+      `hostLength ${hostLength} exceeds the protocol maximum of ${MAX_HOST_BYTE_LENGTH}`,
       {
-        field: 'endpointLength',
-        offset: OFFSET_ENDPOINT_LENGTH,
-        expected: MAX_ENDPOINT_BYTE_LENGTH,
-        actual: endpointLength,
+        field: 'hostLength',
+        offset: OFFSET_HOST_LENGTH,
+        expected: MAX_HOST_BYTE_LENGTH,
+        actual: hostLength,
       },
     );
   }
 
-  const expectedLength = BEACON_HEADER_SIZE + endpointLength;
+  const expectedLength = BEACON_FIXED_SIZE + hostLength;
   if (bytes.length < expectedLength) {
     throw new BeaconError(
       BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
-      `truncated payload: endpointLength declares ${endpointLength} bytes, so ${expectedLength} bytes were expected but only ${bytes.length} are present`,
+      `truncated payload: hostLength declares ${hostLength} bytes, so ${expectedLength} bytes were expected but only ${bytes.length} are present`,
       { expected: expectedLength, actual: bytes.length },
     );
   }
   if (bytes.length > expectedLength) {
     throw new BeaconError(
       BeaconErrorCode.TRAILING_BYTES,
-      `payload carries ${bytes.length - expectedLength} unexpected trailing byte(s) after the endpoint`,
+      `payload carries ${bytes.length - expectedLength} unexpected trailing byte(s) after apiPort`,
       { expected: expectedLength, actual: bytes.length, offset: expectedLength },
     );
   }
 
-  const endpoint = normalizeEndpoint(
-    utf8Decode(bytes.subarray(OFFSET_ENDPOINT, OFFSET_ENDPOINT + endpointLength)),
+  const host = normalizeHost(utf8Decode(bytes.subarray(OFFSET_HOST, OFFSET_HOST + hostLength)));
+  const p2pPort = normalizePort(
+    readUint16LE(bytes, offsetOfP2pPort(hostLength)),
+    'p2pPort',
+    BeaconErrorCode.INVALID_P2P_PORT,
+  );
+  const apiPort = normalizePort(
+    readUint16LE(bytes, offsetOfApiPort(hostLength)),
+    'apiPort',
+    BeaconErrorCode.INVALID_API_PORT,
   );
 
   return {
@@ -150,7 +157,9 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     height: readUint64LE(bytes, OFFSET_HEIGHT),
     blockHash: bytesToHex(bytes.subarray(OFFSET_BLOCK_HASH, OFFSET_BLOCK_HASH + HASH_SIZE)),
     blockTimestamp: readUint64LE(bytes, OFFSET_BLOCK_TIMESTAMP),
-    endpoint,
+    host,
+    p2pPort,
+    apiPort,
   };
 }
 

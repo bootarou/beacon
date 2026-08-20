@@ -24,18 +24,25 @@ A Beacon is a signed statement made by a running Symbol/Catapult node:
 | --- | --- |
 | Which network is it on? | `generationHash` |
 | Which node identity is it? | `transportPublicKey` |
-| Which operator does it belong to? | `mainPublicKey` |
-| Which endpoint does it declare? | `endpoint` |
+| Which main key is it associated with? | `mainPublicKey` |
+| Where does it claim to run? | `host`, `p2pPort` |
+| Where can its chain state be read? | `host`, `apiPort` |
 | What chain state did it observe? | `height`, `blockHash`, `blockTimestamp` |
 
-Those seven fields are packed into a fixed binary layout, hashed with SHA3-256,
+A Beacon names **two** endpoints on one host: `host:p2pPort` is where the
+identity in `transportPublicKey` claims to operate, and `host:apiPort` is where
+a verifier can read the node's chain state to check the block fields.
+`mainPublicKey` is association information - it links the node to the party
+running it - and never signs anything.
+
+Those nine fields are packed into a fixed binary layout, hashed with SHA3-256,
 and signed with the node's **transport private key**. The result is a small,
 self-contained package that anyone can verify without a network connection.
 
 A valid Beacon proves exactly one thing: *the holder of this transport private
-key signed exactly this statement.* It does not prove the node is reachable, or
-that the endpoint is honest, or that the block exists — those need online checks
-that belong to BNL/BEYOND adapters, not to this SDK.
+key signed exactly this statement.* It does not prove the node is reachable on
+either port, that the host is honest, or that the block exists — those need
+online checks that belong to BNL/BEYOND adapters, not to this SDK.
 
 ---
 
@@ -93,12 +100,14 @@ interface BeaconPackageV1 {
 
 interface BeaconPayloadV1 {
   generationHash: string;     // 64 hex chars
-  transportPublicKey: string; // 64 hex chars
-  mainPublicKey: string;      // 64 hex chars
+  transportPublicKey: string; // 64 hex chars - signs the Beacon
+  mainPublicKey: string;      // 64 hex chars - association info, never signs
   height: bigint;             // uint64
   blockHash: string;          // 64 hex chars
   blockTimestamp: bigint;     // uint64
-  endpoint: string;           // UTF-8, 1..512 bytes
+  host: string;               // UTF-8, 1..512 bytes, no port
+  p2pPort: number;            // uint16, 1..65535
+  apiPort: number;            // uint16, 1..65535
 }
 ```
 
@@ -123,14 +132,17 @@ Offset   Size   Field
 101      8      height           (uint64 LE)
 109      32     blockHash
 141      8      blockTimestamp   (uint64 LE)
-149      2      endpointLength   (uint16 LE, UTF-8 bytes)
-151      N      endpoint         (UTF-8)
+149      2      hostLength       (uint16 LE, UTF-8 bytes = N)
+151      N      host             (UTF-8, no port)
+151+N    2      p2pPort          (uint16 LE)
+153+N    2      apiPort          (uint16 LE)
 --------------------------------------
-Total = 151 + N
+Total = 155 + N
 ```
 
-`endpointLength` counts UTF-8 **bytes**, not characters. The hash covers the
-whole binary including magic and version.
+`hostLength` counts UTF-8 **bytes**, not characters. The hash covers the whole
+binary including magic, version and both ports, so editing a port invalidates
+the signature.
 
 ---
 
@@ -153,7 +165,9 @@ const beacon = await createBeaconPackage(
     height: 12345678n,
     blockHash: '6E9E8B...D7E8',
     blockTimestamp: 1234567890123n,
-    endpoint: 'node.example.com:7900',
+    host: 'node.example.com',
+    p2pPort: 7900,
+    apiPort: 3000,
   },
   signer,
 );
@@ -207,7 +221,7 @@ result.errors;                 // [{ code, message, field, details }, ...]
 
 if (result.valid) {
   const beacon = decodeBeaconFile(jsonTextOrObject); // throws if invalid
-  console.log(beacon.payload.endpoint, beacon.payload.height);
+  console.log(beacon.payload.host, beacon.payload.p2pPort, beacon.payload.apiPort);
 }
 ```
 
@@ -246,14 +260,21 @@ match the edited JSON is caught by the signature.
   "version": 1,
   "network":  { "generationHash": "57F7DA...B2D6" },
   "operator": { "mainPublicKey": "86B114...CF71" },
-  "node":     { "endpoint": "node.example.com:7900", "transportPublicKey": "298748...CFB7" },
+  "node": {
+    "host": "node.example.com",
+    "p2pPort": 7900,
+    "apiPort": 3000,
+    "transportPublicKey": "298748...CFB7"
+  },
   "block":    { "height": "12345678", "hash": "6E9E8B...D7E8", "timestamp": "1234567890123" },
   "proof":    { "payloadHash": "E62244...5125", "signature": "BCAF82...610B" },
   "payloadHex": "424E4C4201..."
 }
 ```
 
-`height` and `timestamp` are decimal **strings**: JSON has no lossless uint64.
+`height` and `timestamp` are decimal **strings** (JSON has no lossless uint64);
+`p2pPort` and `apiPort` are JSON **numbers**. `host` never carries a port: an
+IPv6 host is written bare, as `2001:db8::1`.
 
 ---
 
@@ -279,17 +300,19 @@ match the edited JSON is caught by the signature.
 `validateBeaconFile`, `parseBeaconFileJson`
 
 **Validation helpers** — `normalizeBeaconPayload`, `assertValidBeaconPayload`,
-`isValidBeaconPayload`, `normalizeEndpoint`, `normalizeHash32`,
+`isValidBeaconPayload`, `normalizeHost`, `normalizePort`, `normalizeHash32`,
 `normalizePublicKey`, `normalizeUint64`, `normalizeSignatureHex`
 
 **Errors** — `BeaconError`, `BeaconErrorCode`, `isBeaconError`,
 `toValidationError`
 
 **Utilities** — `hexToBytes`, `bytesToHex`, `isHexString`, `normalizeHex`,
-`utf8Encode`, `utf8Decode`, `bytesEqual`, `readUint64LE`, `writeUint64LE`
+`utf8Encode`, `utf8Decode`, `bytesEqual`, `readUint16LE`, `writeUint16LE`,
+`readUint64LE`, `writeUint64LE`
 
-**Constants** — magic, version, every field offset and size, `UINT64_MAX`,
-`MAX_ENDPOINT_BYTE_LENGTH`, `MIN_PAYLOAD_SIZE`, `MAX_PAYLOAD_SIZE`, …
+**Constants** — magic, version, every field offset and size, `offsetOfP2pPort`,
+`offsetOfApiPort`, `UINT64_MAX`, `MAX_HOST_BYTE_LENGTH`, `MIN_PORT`, `MAX_PORT`,
+`MIN_PAYLOAD_SIZE`, `MAX_PAYLOAD_SIZE`, …
 
 ---
 
@@ -318,7 +341,7 @@ supported.
 ## Tests
 
 ```bash
-npm test          # vitest, 122 tests
+npm test          # vitest, 135 tests
 npm run typecheck # tsc --noEmit over src, test and scripts
 npm run build     # dist/esm + dist/cjs + dist/types
 npm run verify:all
@@ -331,14 +354,18 @@ Coverage includes:
 - round-trip identity for every vector;
 - reproduction of the frozen test vectors (hex, hash, signature, file);
 - a **single-bit flip at every byte of the payload**, each of which must invalidate;
-- tampering with magic, version, each field, the hash, the signature, the JSON
-  metadata alone, truncated payloads and payloads with appended bytes;
+- tampering with magic, version, each field (`host`, `p2pPort` and `apiPort`
+  included), the hash, the signature, the JSON metadata alone, truncated
+  payloads and payloads with appended bytes;
+- host shapes that must be accepted (IPv4, FQDN, bare IPv6, IPv6 with a zone id,
+  non-ASCII, punycode) and rejected (carrying a port, bracketed, empty, too long);
+- the port range boundaries, including the rejection of port 0;
 - Symbol and RFC 8032 key-derivation vectors.
 
 ### Test vectors
 
 [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) contains five fixed
-cases (FQDN, IPv4, IPv6, uint64 boundary, multibyte endpoint), each with its
+cases (FQDN host, IPv4, bare IPv6, uint64/port boundary, multibyte host), each with its
 expected `payloadHex`, `payloadHash`, `signature` and Beacon File. They are the
 contract between implementations: BNL and BEYOND must reproduce them exactly.
 
@@ -364,8 +391,9 @@ npm run example:verify   # verify a Beacon File offline, then a tampered one
 BNL is the Beacon **producer**. Integration points:
 
 1. Read `generationHash`, `height`, `blockHash`, `blockTimestamp` from its own
-   node (`/chain/info`, `/blocks/{height}`, `/node/info`) — BNL's adapter, not
-   this SDK.
+   node (`/chain/info`, `/blocks/{height}`, `/node/info`), and `host`,
+   `p2pPort`, `apiPort` from the node configuration — BNL's adapter, not this
+   SDK.
 2. Wrap the node's transport key in a `BeaconSigner` — either
    `createPrivateKeySigner` or a custom implementation backed by BNL's key
    store. The SDK never persists or logs the key.
@@ -382,10 +410,13 @@ BEYOND is the Beacon **verifier**. Integration points:
 1. `validateBeaconFile(json)` for the offline verdict; render the four flags and
    the coded `errors` array directly in the UI.
 2. `decodeBeaconFile(json)` to obtain the trusted payload once valid.
-3. Online checks — resolving the endpoint, comparing `blockHash` with the chain,
-   checking freshness — go in a BEYOND-side adapter layered on top of the
-   offline result. The SDK's API is designed to be that lower layer: it returns
-   the decoded payload for you to cross-check, and never performs I/O itself.
+3. Online checks go in a BEYOND-side adapter layered on top of the offline
+   result: challenge `host:p2pPort` for the transport identity, then read
+   `host:apiPort` to compare `generationHash`, `height`, `blockHash` and
+   `blockTimestamp` with the live chain. The SDK's API is designed to be that
+   lower layer: it returns the decoded payload for you to cross-check, and never
+   performs I/O itself. The intended flow is drawn out in section 12.1 of the
+   protocol document.
 
 ## Not in scope
 

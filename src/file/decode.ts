@@ -77,6 +77,21 @@ function toPackageCandidate(file: Record<string, unknown>): FileCandidate {
     }
   }
 
+  // Ports are small enough for JSON numbers, and the format requires them to
+  // be numbers so that a file cannot express the same port two ways.
+  for (const [field, code] of [
+    ['p2pPort', BeaconErrorCode.INVALID_P2P_PORT],
+    ['apiPort', BeaconErrorCode.INVALID_API_PORT],
+  ] as const) {
+    if (node[field] !== undefined && typeof node[field] !== 'number') {
+      errors.push({
+        code,
+        message: `node.${field} must be a JSON number in a Beacon File, received ${typeof node[field]}`,
+        field: `node.${field}`,
+      });
+    }
+  }
+
   return {
     candidate: {
       version: file['version'],
@@ -90,7 +105,9 @@ function toPackageCandidate(file: Record<string, unknown>): FileCandidate {
         height: block['height'],
         blockHash: block['hash'],
         blockTimestamp: block['timestamp'],
-        endpoint: node['endpoint'],
+        host: node['host'],
+        p2pPort: node['p2pPort'],
+        apiPort: node['apiPort'],
       },
     },
     errors,

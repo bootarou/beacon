@@ -81,7 +81,9 @@ describe('createBeaconPackage', () => {
         height: primaryCase.payload.height,
         blockHash: primaryCase.payload.blockHash.toLowerCase(),
         blockTimestamp: Number(primaryCase.payload.blockTimestamp),
-        endpoint: primaryCase.payload.endpoint,
+        host: primaryCase.payload.host,
+        p2pPort: String(primaryCase.payload.p2pPort),
+        apiPort: String(primaryCase.payload.apiPort),
       },
       signer,
     );
@@ -155,12 +157,14 @@ describe('parseBeaconPackage', () => {
   it('rebuilds the payload from payloadHex, ignoring supplied metadata', () => {
     const pkg = parseBeaconPackage({
       version: 1,
-      payload: { endpoint: 'lies.example:1' },
+      payload: { host: 'lies.example', p2pPort: 1, apiPort: 2 },
       payloadHex: primaryCase.expected.payloadHex,
       payloadHash: primaryCase.expected.payloadHash,
       signature: primaryCase.expected.signature,
     });
-    expect(pkg.payload.endpoint).toBe(primaryCase.payload.endpoint);
+    expect(pkg.payload.host).toBe(primaryCase.payload.host);
+    expect(pkg.payload.p2pPort).toBe(primaryCase.payload.p2pPort);
+    expect(pkg.payload.apiPort).toBe(primaryCase.payload.apiPort);
     expect(pkg.payloadHash).toBe(primaryCase.expected.payloadHash);
   });
 
@@ -187,8 +191,13 @@ describe('Beacon File', () => {
     expect(file.version).toBe(1);
     expect(file.block.height).toBe(primaryCase.payload.height);
     expect(file.block.timestamp).toBe(primaryCase.payload.blockTimestamp);
+    expect(file.node.host).toBe(primaryCase.payload.host);
+    expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
+    expect(file.node.apiPort).toBe(primaryCase.payload.apiPort);
     expect(typeof file.block.height).toBe('string');
     expect(typeof file.block.timestamp).toBe('string');
+    expect(typeof file.node.p2pPort).toBe('number');
+    expect(typeof file.node.apiPort).toBe('number');
   });
 
   it('round-trips through JSON text', async () => {
@@ -215,11 +224,12 @@ describe('Beacon File', () => {
     const pkg = await createBeaconPackage(payload, signer);
     const forged = {
       ...pkg,
-      payload: { ...pkg.payload, endpoint: 'attacker.example:1', height: 1n },
+      payload: { ...pkg.payload, host: 'attacker.example', p2pPort: 1, height: 1n },
     };
     const file = encodeBeaconFile(forged);
 
-    expect(file.node.endpoint).toBe(primaryCase.payload.endpoint);
+    expect(file.node.host).toBe(primaryCase.payload.host);
+    expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(file.block.height).toBe(primaryCase.payload.height);
     expect(validateBeaconFile(file).valid).toBe(true);
   });
@@ -242,11 +252,11 @@ describe('Beacon File', () => {
 
   it('can skip validation only when explicitly asked', () => {
     const file = clone(primaryCase.beaconFile);
-    file.node.endpoint = 'tampered.example:7900';
+    file.node.host = 'tampered.example';
 
     expect(() => decodeBeaconFile(file)).toThrowError(BeaconError);
     const pkg = decodeBeaconFile(file, { validate: false });
-    expect(pkg.payload.endpoint).toBe(primaryCase.payload.endpoint);
+    expect(pkg.payload.host).toBe(primaryCase.payload.host);
   });
 });
 
@@ -284,7 +294,8 @@ describe('strict helpers', () => {
 
   it('isValidBeaconPayload answers without throwing', () => {
     expect(isValidBeaconPayload(payload)).toBe(true);
-    expect(isValidBeaconPayload({ ...payload, endpoint: '' })).toBe(false);
+    expect(isValidBeaconPayload({ ...payload, host: '' })).toBe(false);
+    expect(isValidBeaconPayload({ ...payload, p2pPort: 0 })).toBe(false);
     expect(isValidBeaconPayload(null)).toBe(false);
   });
 

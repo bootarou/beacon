@@ -1,24 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BEACON_HEADER_SIZE,
+  BEACON_FIXED_SIZE,
   BeaconError,
   BeaconErrorCode,
-  MAX_ENDPOINT_BYTE_LENGTH,
-  OFFSET_ENDPOINT_LENGTH,
+  MAX_HOST_BYTE_LENGTH,
+  OFFSET_HOST,
+  OFFSET_HOST_LENGTH,
   bytesToHex,
   decodeBeaconFile,
   deserializeBeaconPayload,
   deserializeBeaconPayloadFromHex,
   hexToBytes,
+  offsetOfApiPort,
+  offsetOfP2pPort,
   serializeBeaconPayload,
   validateBeaconFile,
   validateBeaconPackage,
+  writeUint16LE,
 } from '../src/index.js';
 import { clone, tamperHexByte, toPayload, vectors } from './helpers.js';
 
 const primaryCase = vectors.cases[0]!;
 const payload = toPayload(primaryCase);
+const hostLength = primaryCase.hostByteLength;
 const goodPackage = {
   version: 1,
   payload: primaryCase.payload,
@@ -59,13 +64,25 @@ describe('canonical binary rejection', () => {
       BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
     );
     expectCode(
-      () => deserializeBeaconPayload(bytes.subarray(0, BEACON_HEADER_SIZE)),
+      () => deserializeBeaconPayload(bytes.subarray(0, BEACON_FIXED_SIZE)),
       BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
     );
-    expectCode(() => deserializeBeaconPayload(new Uint8Array(0)), BeaconErrorCode.INVALID_PAYLOAD_LENGTH);
+    expectCode(
+      () => deserializeBeaconPayload(new Uint8Array(0)),
+      BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
+    );
   });
 
-  it('rejects trailing bytes appended after the endpoint', () => {
+  it('rejects a payload cut off inside the port trailer', () => {
+    const bytes = serializeBeaconPayload(payload);
+    // Everything up to and including the host, but only one of the two ports.
+    expectCode(
+      () => deserializeBeaconPayload(bytes.subarray(0, OFFSET_HOST + hostLength + 2)),
+      BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
+    );
+  });
+
+  it('rejects trailing bytes appended after apiPort', () => {
     const bytes = serializeBeaconPayload(payload);
     const extended = new Uint8Array(bytes.length + 1);
     extended.set(bytes, 0);
@@ -73,40 +90,55 @@ describe('canonical binary rejection', () => {
     expectCode(() => deserializeBeaconPayload(extended), BeaconErrorCode.TRAILING_BYTES);
   });
 
-  it('rejects a zero endpointLength', () => {
+  it('rejects a zero hostLength', () => {
     const bytes = serializeBeaconPayload(payload);
-    bytes[OFFSET_ENDPOINT_LENGTH] = 0;
-    bytes[OFFSET_ENDPOINT_LENGTH + 1] = 0;
-    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_ENDPOINT);
+    writeUint16LE(bytes, OFFSET_HOST_LENGTH, 0);
+    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_HOST);
   });
 
-  it('rejects an endpointLength beyond the protocol maximum', () => {
+  it('rejects a hostLength beyond the protocol maximum', () => {
     const bytes = serializeBeaconPayload(payload);
-    bytes[OFFSET_ENDPOINT_LENGTH] = 0xff;
-    bytes[OFFSET_ENDPOINT_LENGTH + 1] = 0xff;
-    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_ENDPOINT);
+    writeUint16LE(bytes, OFFSET_HOST_LENGTH, 65535);
+    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_HOST);
   });
 
-  it('rejects an endpointLength that lies about the payload size', () => {
-    const bytes = serializeBeaconPayload(payload);
-    bytes[OFFSET_ENDPOINT_LENGTH] = 0x14; // one byte short of the real length
-    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.TRAILING_BYTES);
+  it('rejects a hostLength that lies about the payload size', () => {
+    const shorter = serializeBeaconPayload(payload);
+    writeUint16LE(shorter, OFFSET_HOST_LENGTH, hostLength - 1);
+    expectCode(() => deserializeBeaconPayload(shorter), BeaconErrorCode.TRAILING_BYTES);
 
     const longer = serializeBeaconPayload(payload);
-    longer[OFFSET_ENDPOINT_LENGTH] = 0x16; // one byte more than is present
+    writeUint16LE(longer, OFFSET_HOST_LENGTH, hostLength + 1);
     expectCode(() => deserializeBeaconPayload(longer), BeaconErrorCode.INVALID_PAYLOAD_LENGTH);
   });
 
-  it('rejects invalid UTF-8 in the endpoint', () => {
-    const bytes = serializeBeaconPayload(payload);
-    bytes[BEACON_HEADER_SIZE] = 0xff; // never valid as a UTF-8 lead byte
-    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_ENDPOINT);
+  it('rejects a zero port encoded in the binary', () => {
+    const withZeroP2p = serializeBeaconPayload(payload);
+    writeUint16LE(withZeroP2p, offsetOfP2pPort(hostLength), 0);
+    expectCode(() => deserializeBeaconPayload(withZeroP2p), BeaconErrorCode.INVALID_P2P_PORT);
+
+    const withZeroApi = serializeBeaconPayload(payload);
+    writeUint16LE(withZeroApi, offsetOfApiPort(hostLength), 0);
+    expectCode(() => deserializeBeaconPayload(withZeroApi), BeaconErrorCode.INVALID_API_PORT);
   });
 
-  it('rejects control characters in the endpoint', () => {
+  it('rejects invalid UTF-8 in the host', () => {
     const bytes = serializeBeaconPayload(payload);
-    bytes[BEACON_HEADER_SIZE] = 0x0a; // newline
-    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_ENDPOINT);
+    bytes[OFFSET_HOST] = 0xff; // never valid as a UTF-8 lead byte
+    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_HOST);
+  });
+
+  it('rejects control characters in the host', () => {
+    const bytes = serializeBeaconPayload(payload);
+    bytes[OFFSET_HOST] = 0x0a; // newline
+    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_HOST);
+  });
+
+  it('rejects a host carrying a port once decoded', () => {
+    // "node.example.com" -> "node.example:com" : a single colon means host:port
+    const bytes = serializeBeaconPayload(payload);
+    bytes[OFFSET_HOST + 12] = 0x3a;
+    expectCode(() => deserializeBeaconPayload(bytes), BeaconErrorCode.INVALID_HOST);
   });
 
   it('rejects malformed hex input', () => {
@@ -174,12 +206,96 @@ describe('payload field rejection', () => {
       );
     }
   });
+});
 
-  it('rejects malformed endpoints', () => {
-    for (const value of ['', 'has space:7900', 'line\nbreak:7900', 'a'.repeat(MAX_ENDPOINT_BYTE_LENGTH + 1), 42, null]) {
+describe('host validation', () => {
+  const accepted: Array<[string, string]> = [
+    ['IPv4', '203.0.113.10'],
+    ['FQDN', 'node.example.com'],
+    ['single label', 'localhost'],
+    ['IPv6 compressed', '2001:db8::1'],
+    ['IPv6 loopback', '::1'],
+    ['IPv6 full', '2001:0db8:0000:0000:0000:0000:0000:0001'],
+    ['IPv6 zone id', 'fe80::1%eth0'],
+    ['non-ASCII UTF-8', 'ノード.example'],
+    ['punycode', 'xn--eckwd4c7c.example'],
+    ['single character', 'a'],
+    ['max length', 'a'.repeat(MAX_HOST_BYTE_LENGTH)],
+  ];
+
+  it('accepts every shape of host the protocol allows', () => {
+    for (const [name, host] of accepted) {
+      const decoded = deserializeBeaconPayload(serializeBeaconPayload({ ...payload, host }));
+      expect(decoded.host, name).toBe(host);
+    }
+  });
+
+  it('rejects a host that carries a port', () => {
+    for (const host of ['node.example.com:7900', '203.0.113.10:7900', 'localhost:3000']) {
       expectCode(
-        () => serializeBeaconPayload({ ...payload, endpoint: value as string }),
-        BeaconErrorCode.INVALID_ENDPOINT,
+        () => serializeBeaconPayload({ ...payload, host }),
+        BeaconErrorCode.INVALID_HOST,
+      );
+    }
+  });
+
+  it('rejects a bracketed IPv6 host', () => {
+    for (const host of ['[2001:db8::1]', '[2001:db8::1]:7900']) {
+      expectCode(
+        () => serializeBeaconPayload({ ...payload, host }),
+        BeaconErrorCode.INVALID_HOST,
+      );
+    }
+  });
+
+  it('rejects an empty host', () => {
+    expectCode(() => serializeBeaconPayload({ ...payload, host: '' }), BeaconErrorCode.INVALID_HOST);
+  });
+
+  it('rejects other malformed hosts', () => {
+    for (const host of [
+      'has space',
+      'line\nbreak',
+      'http://node.example.com',
+      'node.example.com/path',
+      'a'.repeat(MAX_HOST_BYTE_LENGTH + 1),
+      42,
+      null,
+      undefined,
+    ]) {
+      expectCode(
+        () => serializeBeaconPayload({ ...payload, host: host as string }),
+        BeaconErrorCode.INVALID_HOST,
+      );
+    }
+  });
+});
+
+describe('port validation', () => {
+  it('accepts the full 1..65535 range', () => {
+    for (const port of [1, 80, 3000, 7900, 65535]) {
+      const decoded = deserializeBeaconPayload(
+        serializeBeaconPayload({ ...payload, p2pPort: port, apiPort: port }),
+      );
+      expect(decoded.p2pPort).toBe(port);
+      expect(decoded.apiPort).toBe(port);
+    }
+  });
+
+  it('rejects p2pPort outside the uint16 range', () => {
+    for (const port of [-1, 0, 65536, 70000, 1.5, '7900.0', '007', 'abc', null, undefined, {}]) {
+      expectCode(
+        () => serializeBeaconPayload({ ...payload, p2pPort: port as number }),
+        BeaconErrorCode.INVALID_P2P_PORT,
+      );
+    }
+  });
+
+  it('rejects apiPort outside the uint16 range', () => {
+    for (const port of [-1, 0, 65536, 70000, 1.5, 'abc', null, undefined]) {
+      expectCode(
+        () => serializeBeaconPayload({ ...payload, apiPort: port as number }),
+        BeaconErrorCode.INVALID_API_PORT,
       );
     }
   });
@@ -205,7 +321,10 @@ describe('package validation rejection', () => {
       ['height', 101, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
       ['blockHash', 109, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
       ['blockTimestamp', 141, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
-      ['endpoint', 151, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
+      ['hostLength', OFFSET_HOST_LENGTH, BeaconErrorCode.INVALID_PAYLOAD_LENGTH],
+      ['host', OFFSET_HOST, BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
+      ['p2pPort', offsetOfP2pPort(hostLength), BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
+      ['apiPort', offsetOfApiPort(hostLength), BeaconErrorCode.METADATA_PAYLOAD_MISMATCH],
     ];
 
     for (const [name, offset, code] of cases) {
@@ -261,7 +380,9 @@ describe('package validation rejection', () => {
 
   it('detects metadata edited without touching the signed payload', () => {
     const mutations: Array<Record<string, unknown>> = [
-      { endpoint: 'attacker.example:7900' },
+      { host: 'attacker.example' },
+      { p2pPort: 7901 },
+      { apiPort: 3001 },
       { height: '999' },
       { blockTimestamp: '0' },
       { blockHash: tamperHexByte(primaryCase.payload.blockHash, 0) },
@@ -323,6 +444,16 @@ describe('beacon file rejection', () => {
     expect(result.errors.map((error) => error.code)).toContain(BeaconErrorCode.INVALID_HEIGHT);
   });
 
+  it('rejects string ports (they must be JSON numbers)', () => {
+    const file = clone(primaryCase.beaconFile) as unknown as {
+      node: { p2pPort: unknown; apiPort: unknown };
+    };
+    file.node.p2pPort = '7900';
+    const result = validateBeaconFile(file);
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((error) => error.code)).toContain(BeaconErrorCode.INVALID_P2P_PORT);
+  });
+
   it('detects every readable section edited on its own', () => {
     const mutations: Array<[string, (file: typeof primaryCase.beaconFile) => void]> = [
       ['network.generationHash', (file) => {
@@ -331,8 +462,14 @@ describe('beacon file rejection', () => {
       ['operator.mainPublicKey', (file) => {
         file.operator.mainPublicKey = tamperHexByte(file.operator.mainPublicKey, 0);
       }],
-      ['node.endpoint', (file) => {
-        file.node.endpoint = 'attacker.example:7900';
+      ['node.host', (file) => {
+        file.node.host = 'attacker.example';
+      }],
+      ['node.p2pPort', (file) => {
+        file.node.p2pPort = 7901;
+      }],
+      ['node.apiPort', (file) => {
+        file.node.apiPort = 3001;
       }],
       ['node.transportPublicKey', (file) => {
         file.node.transportPublicKey = tamperHexByte(file.node.transportPublicKey, 0);
@@ -391,8 +528,8 @@ describe('beacon file rejection', () => {
     // Regenerating payloadHex from edited metadata must not launder a beacon:
     // the signature no longer matches the new bytes.
     const file = clone(primaryCase.beaconFile);
-    file.node.endpoint = 'attacker.example:7900';
-    const forgedHex = bytesToHex(
+    file.node.host = 'attacker.example';
+    file.payloadHex = bytesToHex(
       serializeBeaconPayload({
         generationHash: file.network.generationHash,
         transportPublicKey: file.node.transportPublicKey,
@@ -400,10 +537,11 @@ describe('beacon file rejection', () => {
         height: file.block.height,
         blockHash: file.block.hash,
         blockTimestamp: file.block.timestamp,
-        endpoint: file.node.endpoint,
+        host: file.node.host,
+        p2pPort: file.node.p2pPort,
+        apiPort: file.node.apiPort,
       }),
     );
-    file.payloadHex = forgedHex;
     file.proof.payloadHash = bytesToHex(
       hexToBytes(primaryCase.expected.payloadHash), // stale hash kept on purpose
     );

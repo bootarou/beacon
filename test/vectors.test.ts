@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BEACON_HEADER_SIZE,
+  BEACON_FIXED_SIZE,
   createBeaconHashHex,
   createBeaconPackage,
   createPrivateKeySigner,
@@ -45,7 +45,7 @@ describe('fixed test vectors', () => {
       it('serializes to the fixed payloadHex', () => {
         expect(serializeBeaconPayloadToHex(payload)).toBe(testCase.expected.payloadHex);
         expect(testCase.expected.payloadHex.length / 2).toBe(
-          BEACON_HEADER_SIZE + testCase.endpointByteLength,
+          BEACON_FIXED_SIZE + testCase.hostByteLength,
         );
         expect(testCase.expected.payloadHex.length / 2).toBe(testCase.payloadByteLength);
       });

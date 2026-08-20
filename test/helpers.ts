@@ -16,9 +16,11 @@ export interface VectorCase {
     height: string;
     blockHash: string;
     blockTimestamp: string;
-    endpoint: string;
+    host: string;
+    p2pPort: number;
+    apiPort: number;
   };
-  endpointByteLength: number;
+  hostByteLength: number;
   payloadByteLength: number;
   expected: {
     payloadHex: string;
@@ -63,7 +65,9 @@ export function toPayload(testCase: VectorCase): BeaconPayloadV1 {
     height: BigInt(testCase.payload.height),
     blockHash: testCase.payload.blockHash,
     blockTimestamp: BigInt(testCase.payload.blockTimestamp),
-    endpoint: testCase.payload.endpoint,
+    host: testCase.payload.host,
+    p2pPort: testCase.payload.p2pPort,
+    apiPort: testCase.payload.apiPort,
   };
 }
 

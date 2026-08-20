@@ -29,14 +29,17 @@ console.log('metadataMatchesPayload:', result.metadataMatchesPayload);
 
 const beacon = decodeBeaconFile(beaconFile);
 console.log();
-console.log('node endpoint     :', beacon.payload.endpoint);
+console.log('p2p endpoint      :', `${beacon.payload.host}:${beacon.payload.p2pPort}`);
+console.log('api endpoint      :', `${beacon.payload.host}:${beacon.payload.apiPort}`);
 console.log('transport key     :', beacon.payload.transportPublicKey);
-console.log('operator main key :', beacon.payload.mainPublicKey);
+console.log('main public key   :', beacon.payload.mainPublicKey);
 console.log('observed height   :', beacon.payload.height.toString());
 
 // --- tampered beacon: only the readable JSON was edited --------------------
+// The signature still verifies (the signed bytes are untouched) but the
+// readable metadata no longer agrees with them, so the beacon is invalid.
 const tampered = JSON.parse(JSON.stringify(beaconFile));
-tampered.node.endpoint = 'attacker.example:7900';
+tampered.node.host = 'attacker.example';
 
 const tamperedResult = validateBeaconFile(tampered);
 console.log();

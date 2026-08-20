@@ -64,7 +64,9 @@ describe('createBeaconHash', () => {
     const mutations = [
       { ...payload, height: payload.height + 1n },
       { ...payload, blockTimestamp: payload.blockTimestamp + 1n },
-      { ...payload, endpoint: `${payload.endpoint} `.trimEnd().replace('7900', '7901') },
+      { ...payload, host: `beacon-${payload.host}` },
+      { ...payload, p2pPort: payload.p2pPort + 1 },
+      { ...payload, apiPort: payload.apiPort + 1 },
       {
         ...payload,
         blockHash: `${payload.blockHash.slice(0, 63)}${payload.blockHash.endsWith('8') ? '9' : '8'}`,

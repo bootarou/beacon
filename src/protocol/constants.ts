@@ -38,7 +38,9 @@ export const HASH_SIZE = 32;
 export const PUBLIC_KEY_SIZE = 32;
 export const PRIVATE_KEY_SIZE = 32;
 export const UINT64_SIZE = 8;
-export const ENDPOINT_LENGTH_SIZE = 2;
+export const UINT16_SIZE = 2;
+export const HOST_LENGTH_SIZE = 2;
+export const PORT_SIZE = 2;
 export const SIGNATURE_SIZE = 64;
 
 // --- canonical offsets -----------------------------------------------------
@@ -51,38 +53,71 @@ export const OFFSET_MAIN_PUBLIC_KEY = 69;
 export const OFFSET_HEIGHT = 101;
 export const OFFSET_BLOCK_HASH = 109;
 export const OFFSET_BLOCK_TIMESTAMP = 141;
-export const OFFSET_ENDPOINT_LENGTH = 149;
-export const OFFSET_ENDPOINT = 151;
+export const OFFSET_HOST_LENGTH = 149;
+export const OFFSET_HOST = 151;
 
-/** Fixed-size part of the payload; the endpoint bytes follow it. */
-export const BEACON_HEADER_SIZE = OFFSET_ENDPOINT; // 151
+/** Fixed-size part that precedes the host bytes. */
+export const BEACON_HEADER_SIZE = OFFSET_HOST; // 151
+
+/** Fixed-size part that follows the host bytes: p2pPort + apiPort. */
+export const BEACON_TRAILER_SIZE = PORT_SIZE * 2; // 4
+
+/** Everything except the host bytes. Total payload = this + hostLength. */
+export const BEACON_FIXED_SIZE = BEACON_HEADER_SIZE + BEACON_TRAILER_SIZE; // 155
+
+/** `p2pPort` offset, relative to the start of the trailer. */
+export const TRAILER_OFFSET_P2P_PORT = 0;
+/** `apiPort` offset, relative to the start of the trailer. */
+export const TRAILER_OFFSET_API_PORT = PORT_SIZE;
+
+/** Absolute offset of `p2pPort` for a payload whose host is `hostLength` bytes. */
+export function offsetOfP2pPort(hostLength: number): number {
+  return OFFSET_HOST + hostLength + TRAILER_OFFSET_P2P_PORT;
+}
+
+/** Absolute offset of `apiPort` for a payload whose host is `hostLength` bytes. */
+export function offsetOfApiPort(hostLength: number): number {
+  return OFFSET_HOST + hostLength + TRAILER_OFFSET_API_PORT;
+}
 
 // --- value limits ----------------------------------------------------------
 
 /** Largest value representable by an unsigned 64-bit integer. */
 export const UINT64_MAX = 18446744073709551615n; // 2n ** 64n - 1n
 
-/** Largest value representable by the uint16 endpoint length prefix. */
+/** Largest value representable by an unsigned 16-bit integer. */
 export const UINT16_MAX = 65535;
 
 /**
- * Protocol limit for the UTF-8 byte length of `endpoint`.
+ * Protocol limit for the UTF-8 byte length of `host`.
  *
- * A DNS name is at most 253 bytes, plus ':' and a port; 512 leaves head-room
- * for bracketed IPv6 literals and future transports while keeping a Beacon
- * comfortably small. Values above this are rejected by serializer and parser
- * alike, so both sides agree on the maximum payload size.
+ * A DNS name is at most 253 bytes and an IPv6 literal at most 45; 512 leaves
+ * head-room for internationalized names and future transports while keeping a
+ * Beacon comfortably small. Serializer and parser share the limit, so both
+ * sides agree on the maximum payload size.
  */
-export const MAX_ENDPOINT_BYTE_LENGTH = 512;
+export const MAX_HOST_BYTE_LENGTH = 512;
 
-/** Endpoint must not be empty. */
-export const MIN_ENDPOINT_BYTE_LENGTH = 1;
+/** Host must not be empty. */
+export const MIN_HOST_BYTE_LENGTH = 1;
 
-/** Smallest legal canonical payload (1-byte endpoint). */
-export const MIN_PAYLOAD_SIZE = BEACON_HEADER_SIZE + MIN_ENDPOINT_BYTE_LENGTH; // 152
+/**
+ * Lowest port number a Beacon may declare.
+ *
+ * Port 0 is the "any port" wildcard: it is never something a node actually
+ * listens on, so a Beacon declaring it is malformed rather than merely
+ * unusual. Both ports are therefore 1..65535.
+ */
+export const MIN_PORT = 1;
+
+/** Highest port number a Beacon may declare. */
+export const MAX_PORT = UINT16_MAX;
+
+/** Smallest legal canonical payload (1-byte host). */
+export const MIN_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MIN_HOST_BYTE_LENGTH; // 156
 
 /** Largest legal canonical payload. */
-export const MAX_PAYLOAD_SIZE = BEACON_HEADER_SIZE + MAX_ENDPOINT_BYTE_LENGTH; // 663
+export const MAX_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH; // 667
 
 /** Hash algorithm applied to the canonical payload binary. */
 export const BEACON_HASH_ALGORITHM = 'SHA3-256';

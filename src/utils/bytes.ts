@@ -1,5 +1,5 @@
 import { BeaconError, BeaconErrorCode } from '../errors.js';
-import { UINT64_MAX } from '../protocol/constants.js';
+import { UINT16_MAX, UINT64_MAX } from '../protocol/constants.js';
 
 const utf8Encoder = new TextEncoder();
 /** `fatal: true` makes malformed UTF-8 throw instead of silently producing U+FFFD. */
@@ -11,15 +11,11 @@ export function utf8Encode(value: string): Uint8Array {
 }
 
 /** Decodes UTF-8 bytes, rejecting malformed sequences. */
-export function utf8Decode(bytes: Uint8Array, field = 'endpoint'): string {
+export function utf8Decode(bytes: Uint8Array, field = 'host'): string {
   try {
     return utf8Decoder.decode(bytes);
   } catch {
-    throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      `${field} is not valid UTF-8`,
-      { field },
-    );
+    throw new BeaconError(BeaconErrorCode.INVALID_HOST, `${field} is not valid UTF-8`, { field });
   }
 }
 
@@ -47,6 +43,24 @@ export function writeUint64LE(target: Uint8Array, offset: number, value: bigint)
     target[offset + i] = Number(remaining & 0xffn);
     remaining >>= 8n;
   }
+}
+
+/** Writes an unsigned 16-bit integer in little-endian order. */
+export function writeUint16LE(target: Uint8Array, offset: number, value: number): void {
+  if (!Number.isInteger(value) || value < 0 || value > UINT16_MAX) {
+    throw new BeaconError(
+      BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
+      `value ${value} is outside the unsigned 16-bit range`,
+      { offset },
+    );
+  }
+  target[offset] = value & 0xff;
+  target[offset + 1] = (value >>> 8) & 0xff;
+}
+
+/** Reads an unsigned 16-bit integer written in little-endian order. */
+export function readUint16LE(source: Uint8Array, offset: number): number {
+  return (source[offset] as number) | ((source[offset + 1] as number) << 8);
 }
 
 /** Reads an unsigned 64-bit integer written in little-endian order. */

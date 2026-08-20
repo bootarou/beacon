@@ -38,7 +38,7 @@ const BLOCK_HASH = '6E9E8B2A1C4D5F70819293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6
 const cases = [
   {
     name: 'primary',
-    description: 'Reference vector: FQDN endpoint, ordinary height and timestamp.',
+    description: 'Reference vector: FQDN host, ordinary height and timestamp.',
     payload: {
       generationHash: GENERATION_HASH,
       transportPublicKey: TRANSPORT_PUBLIC_KEY,
@@ -46,12 +46,14 @@ const cases = [
       height: 12345678n,
       blockHash: BLOCK_HASH,
       blockTimestamp: 1234567890123n,
-      endpoint: 'node.example.com:7900',
+      host: 'node.example.com',
+      p2pPort: 7900,
+      apiPort: 3000,
     },
   },
   {
-    name: 'ipv4-endpoint',
-    description: 'IPv4 literal endpoint.',
+    name: 'ipv4-host',
+    description: 'IPv4 literal host.',
     payload: {
       generationHash: GENERATION_HASH,
       transportPublicKey: TRANSPORT_PUBLIC_KEY,
@@ -59,12 +61,14 @@ const cases = [
       height: 1n,
       blockHash: BLOCK_HASH,
       blockTimestamp: 0n,
-      endpoint: '203.0.113.10:7900',
+      host: '203.0.113.10',
+      p2pPort: 7900,
+      apiPort: 3000,
     },
   },
   {
-    name: 'ipv6-endpoint',
-    description: 'Bracketed IPv6 literal endpoint.',
+    name: 'ipv6-host',
+    description: 'Bare IPv6 literal host - no brackets, because the port is a separate field.',
     payload: {
       generationHash: GENERATION_HASH,
       transportPublicKey: TRANSPORT_PUBLIC_KEY,
@@ -72,12 +76,15 @@ const cases = [
       height: 999999999n,
       blockHash: BLOCK_HASH,
       blockTimestamp: 1700000000000n,
-      endpoint: '[2001:db8::1]:7900',
+      host: '2001:db8::1',
+      p2pPort: 7900,
+      apiPort: 3000,
     },
   },
   {
-    name: 'uint64-max',
-    description: 'Boundary vector: both uint64 fields at 2^64-1, 1-byte endpoint.',
+    name: 'boundary',
+    description:
+      'Boundary vector: both uint64 fields at 2^64-1, 1-byte host, lowest and highest port.',
     payload: {
       generationHash: GENERATION_HASH,
       transportPublicKey: TRANSPORT_PUBLIC_KEY,
@@ -85,13 +92,15 @@ const cases = [
       height: 18446744073709551615n,
       blockHash: BLOCK_HASH,
       blockTimestamp: 18446744073709551615n,
-      endpoint: 'a',
+      host: 'a',
+      p2pPort: 1,
+      apiPort: 65535,
     },
   },
   {
-    name: 'multibyte-endpoint',
+    name: 'multibyte-host',
     description:
-      'Non-ASCII endpoint: endpointLength counts UTF-8 bytes (22), not characters (16).',
+      'Non-ASCII host: hostLength counts UTF-8 bytes (17), not characters (11).',
     payload: {
       generationHash: GENERATION_HASH,
       transportPublicKey: TRANSPORT_PUBLIC_KEY,
@@ -99,7 +108,9 @@ const cases = [
       height: 42n,
       blockHash: BLOCK_HASH,
       blockTimestamp: 42n,
-      endpoint: 'ノード.example:7900',
+      host: 'ノード.example',
+      p2pPort: 7900,
+      apiPort: 3000,
     },
   },
 ];
@@ -135,9 +146,11 @@ for (const testCase of cases) {
       height: testCase.payload.height.toString(),
       blockHash: testCase.payload.blockHash,
       blockTimestamp: testCase.payload.blockTimestamp.toString(),
-      endpoint: testCase.payload.endpoint,
+      host: testCase.payload.host,
+      p2pPort: testCase.payload.p2pPort,
+      apiPort: testCase.payload.apiPort,
     },
-    endpointByteLength: Buffer.byteLength(testCase.payload.endpoint, 'utf8'),
+    hostByteLength: Buffer.byteLength(testCase.payload.host, 'utf8'),
     payloadByteLength: pkg.payloadHex.length / 2,
     expected: {
       payloadHex: pkg.payloadHex,

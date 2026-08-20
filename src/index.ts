@@ -30,31 +30,41 @@ export {
   beaconMagicBytes,
   BEACON_SIGNATURE_ALGORITHM,
   BEACON_VERSION_V1,
-  ENDPOINT_LENGTH_SIZE,
+  BEACON_FIXED_SIZE,
+  BEACON_TRAILER_SIZE,
   HASH_SIZE,
+  HOST_LENGTH_SIZE,
   MAGIC_SIZE,
-  MAX_ENDPOINT_BYTE_LENGTH,
+  MAX_HOST_BYTE_LENGTH,
   MAX_PAYLOAD_SIZE,
-  MIN_ENDPOINT_BYTE_LENGTH,
+  MAX_PORT,
+  MIN_HOST_BYTE_LENGTH,
   MIN_PAYLOAD_SIZE,
+  MIN_PORT,
   OFFSET_BLOCK_HASH,
   OFFSET_BLOCK_TIMESTAMP,
-  OFFSET_ENDPOINT,
-  OFFSET_ENDPOINT_LENGTH,
   OFFSET_GENERATION_HASH,
   OFFSET_HEIGHT,
+  OFFSET_HOST,
+  OFFSET_HOST_LENGTH,
   OFFSET_MAGIC,
   OFFSET_MAIN_PUBLIC_KEY,
   OFFSET_TRANSPORT_PUBLIC_KEY,
   OFFSET_VERSION,
+  PORT_SIZE,
   PRIVATE_KEY_SIZE,
   PUBLIC_KEY_SIZE,
   SIGNATURE_SIZE,
   SUPPORTED_BEACON_VERSIONS,
+  TRAILER_OFFSET_API_PORT,
+  TRAILER_OFFSET_P2P_PORT,
   UINT16_MAX,
+  UINT16_SIZE,
   UINT64_MAX,
   UINT64_SIZE,
   VERSION_SIZE,
+  offsetOfApiPort,
+  offsetOfP2pPort,
 } from './protocol/constants.js';
 
 // --- types ----------------------------------------------------------------
@@ -81,8 +91,9 @@ export {
   assertValidBeaconPayload,
   isValidBeaconPayload,
   normalizeBeaconPayload,
-  normalizeEndpoint,
   normalizeHash32,
+  normalizeHost,
+  normalizePort,
   normalizePublicKey,
   normalizeSignatureHex,
   normalizeUint64,
@@ -135,7 +146,15 @@ export {
 
 // --- utilities ------------------------------------------------------------
 export { bytesToHex, hexToBytes, isHexString, normalizeHex } from './utils/hex.js';
-export { bytesEqual, readUint64LE, utf8Decode, utf8Encode, writeUint64LE } from './utils/bytes.js';
+export {
+  bytesEqual,
+  readUint16LE,
+  readUint64LE,
+  utf8Decode,
+  utf8Encode,
+  writeUint16LE,
+  writeUint64LE,
+} from './utils/bytes.js';
 
 // --- short aliases --------------------------------------------------------
 // Convenience names matching the SDK's public documentation.

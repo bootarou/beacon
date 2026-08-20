@@ -4,8 +4,9 @@
  * Run with:  npm run example:create
  *
  * In production BNL would fetch generationHash / height / blockHash /
- * blockTimestamp from its own node and hold the transport private key in its
- * own key store; the SDK deliberately does neither.
+ * blockTimestamp from its own node, read host / p2pPort / apiPort from the node
+ * configuration, and hold the transport private key in its own key store; the
+ * SDK deliberately does none of that.
  */
 import { createBeaconPackage, createPrivateKeySigner, encodeBeaconFileJson } from '../dist/esm/index.js';
 
@@ -21,7 +22,9 @@ const payload = {
   height: 12345678n,
   blockHash: '6E9E8B2A1C4D5F70819293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8',
   blockTimestamp: 1234567890123n,
-  endpoint: 'node.example.com:7900',
+  host: 'node.example.com',
+  p2pPort: 7900,
+  apiPort: 3000,
 };
 
 const beacon = await createBeaconPackage(payload, signer);

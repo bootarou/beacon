@@ -3,8 +3,10 @@ import { normalizeHex } from '../utils/hex.js';
 import { utf8Encode } from '../utils/bytes.js';
 import {
   HASH_SIZE,
-  MAX_ENDPOINT_BYTE_LENGTH,
-  MIN_ENDPOINT_BYTE_LENGTH,
+  MAX_HOST_BYTE_LENGTH,
+  MAX_PORT,
+  MIN_HOST_BYTE_LENGTH,
+  MIN_PORT,
   PUBLIC_KEY_SIZE,
   SIGNATURE_SIZE,
   UINT64_MAX,
@@ -89,48 +91,127 @@ export function normalizeUint64(value: unknown, field: string, code: BeaconError
 }
 
 /**
- * Validates the endpoint string.
+ * Validates a port number.
  *
- * The endpoint is free-form UTF-8 (IPv4, IPv6, FQDN, future transports), but
- * it must be a single printable token: control characters and whitespace are
- * rejected so a Beacon cannot smuggle line breaks into a log or a UI.
+ * Accepts an integer `number` or a canonical decimal string, and returns a
+ * `number` in 1..65535. Port 0 is rejected: it is the "any port" wildcard, so
+ * a node can never actually be reached there.
  */
-export function normalizeEndpoint(value: unknown): string {
+export function normalizePort(value: unknown, field: string, code: BeaconErrorCode): number {
+  let result: number;
+
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value)) {
+      throw new BeaconError(code, `${field} must be an integer, received ${value}`, { field });
+    }
+    result = value;
+  } else if (typeof value === 'string') {
+    if (!DECIMAL_UINT64.test(value)) {
+      throw new BeaconError(
+        code,
+        `${field} must be a canonical decimal string (no sign, no leading zeros)`,
+        { field, actual: value },
+      );
+    }
+    result = Number(value);
+  } else if (typeof value === 'bigint') {
+    if (value < 0n || value > BigInt(MAX_PORT)) {
+      throw new BeaconError(code, `${field} must be between ${MIN_PORT} and ${MAX_PORT}`, {
+        field,
+        actual: value.toString(),
+      });
+    }
+    result = Number(value);
+  } else {
+    throw new BeaconError(code, `${field} must be a number or a decimal string`, {
+      field,
+      actual: typeof value,
+    });
+  }
+
+  if (result < MIN_PORT || result > MAX_PORT) {
+    throw new BeaconError(
+      code,
+      `${field} must be between ${MIN_PORT} and ${MAX_PORT}, received ${result}`,
+      { field, expected: `${MIN_PORT}..${MAX_PORT}`, actual: result },
+    );
+  }
+  return result;
+}
+
+/**
+ * Validates the host string.
+ *
+ * The host is free-form UTF-8: the protocol does not resolve, parse or
+ * canonicalize it, so IPv4 literals, bare IPv6 literals, DNS names and
+ * internationalized names all pass through unchanged. Only the structural
+ * rules below are enforced.
+ *
+ * - 1..512 UTF-8 bytes;
+ * - no whitespace and no control characters (a host must not be able to inject
+ *   line breaks into a log or a UI);
+ * - no `[` or `]`: an IPv6 host is written bare (`2001:db8::1`), because the
+ *   brackets exist only to separate an address from a port in an endpoint;
+ * - no `/` (a URL or CIDR notation is not a host);
+ * - exactly one `:` is rejected, because that is `host:port` and the port
+ *   belongs in `p2pPort` / `apiPort`. Two or more colons is an IPv6 literal
+ *   and is allowed - a valid IPv6 address always has at least two.
+ */
+export function normalizeHost(value: unknown): string {
   if (typeof value !== 'string') {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      `endpoint must be a string, received ${typeof value}`,
-      { field: 'endpoint', actual: typeof value },
+      BeaconErrorCode.INVALID_HOST,
+      `host must be a string, received ${typeof value}`,
+      { field: 'host', actual: typeof value },
     );
   }
   if (hasControlCharacter(value)) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      'endpoint must not contain control characters',
-      { field: 'endpoint' },
+      BeaconErrorCode.INVALID_HOST,
+      'host must not contain control characters',
+      { field: 'host' },
     );
   }
   if (/\s/.test(value)) {
+    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not contain whitespace', {
+      field: 'host',
+    });
+  }
+  if (value.includes('[') || value.includes(']')) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      'endpoint must not contain whitespace',
-      { field: 'endpoint' },
+      BeaconErrorCode.INVALID_HOST,
+      'host must not be bracketed; write an IPv6 address bare, e.g. 2001:db8::1',
+      { field: 'host' },
+    );
+  }
+  if (value.includes('/')) {
+    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not contain "/"', {
+      field: 'host',
+    });
+  }
+
+  const colons = value.split(':').length - 1;
+  if (colons === 1) {
+    throw new BeaconError(
+      BeaconErrorCode.INVALID_HOST,
+      'host must not include a port; use p2pPort and apiPort',
+      { field: 'host', actual: value },
     );
   }
 
   const byteLength = utf8Encode(value).length;
-  if (byteLength < MIN_ENDPOINT_BYTE_LENGTH) {
-    throw new BeaconError(BeaconErrorCode.INVALID_ENDPOINT, 'endpoint must not be empty', {
-      field: 'endpoint',
-      expected: MIN_ENDPOINT_BYTE_LENGTH,
+  if (byteLength < MIN_HOST_BYTE_LENGTH) {
+    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not be empty', {
+      field: 'host',
+      expected: MIN_HOST_BYTE_LENGTH,
       actual: byteLength,
     });
   }
-  if (byteLength > MAX_ENDPOINT_BYTE_LENGTH) {
+  if (byteLength > MAX_HOST_BYTE_LENGTH) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_ENDPOINT,
-      `endpoint exceeds ${MAX_ENDPOINT_BYTE_LENGTH} UTF-8 bytes (received ${byteLength})`,
-      { field: 'endpoint', expected: MAX_ENDPOINT_BYTE_LENGTH, actual: byteLength },
+      BeaconErrorCode.INVALID_HOST,
+      `host exceeds ${MAX_HOST_BYTE_LENGTH} UTF-8 bytes (received ${byteLength})`,
+      { field: 'host', expected: MAX_HOST_BYTE_LENGTH, actual: byteLength },
     );
   }
   return value;
@@ -138,8 +219,9 @@ export function normalizeEndpoint(value: unknown): string {
 
 /**
  * Validates every field and returns a canonical payload object
- * (upper-case hex, `bigint` heights). Throws {@link BeaconError} on any
- * violation - the serializer never sees unvalidated data.
+ * (upper-case hex, `bigint` heights, `number` ports). Throws
+ * {@link BeaconError} on any violation - the serializer never sees
+ * unvalidated data.
  */
 export function normalizeBeaconPayload(
   input: BeaconPayloadV1Input | BeaconPayloadV1,
@@ -174,7 +256,9 @@ export function normalizeBeaconPayload(
       'blockTimestamp',
       BeaconErrorCode.INVALID_TIMESTAMP,
     ),
-    endpoint: normalizeEndpoint(input.endpoint),
+    host: normalizeHost(input.host),
+    p2pPort: normalizePort(input.p2pPort, 'p2pPort', BeaconErrorCode.INVALID_P2P_PORT),
+    apiPort: normalizePort(input.apiPort, 'apiPort', BeaconErrorCode.INVALID_API_PORT),
   };
 }
 

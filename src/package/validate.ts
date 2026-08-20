@@ -6,7 +6,12 @@ import {
 } from '../errors.js';
 import { BEACON_VERSION_V1, SIGNATURE_SIZE } from '../protocol/constants.js';
 import { deserializeBeaconPayload } from '../protocol/deserializer.js';
-import { normalizeHash32, normalizePublicKey, normalizeUint64 } from '../protocol/validator.js';
+import {
+  normalizeHash32,
+  normalizePort,
+  normalizePublicKey,
+  normalizeUint64,
+} from '../protocol/validator.js';
 import { bytesToHex, hexToBytes } from '../utils/hex.js';
 import { hashPayloadBytes } from '../crypto/hash.js';
 import { verifySignature } from '../crypto/verify.js';
@@ -86,15 +91,32 @@ export function compareReadablePayload(
     }
   }
 
-  const endpoint = readable['endpoint'];
-  if (typeof endpoint !== 'string') {
+  const portFields = [
+    ['p2pPort', BeaconErrorCode.INVALID_P2P_PORT],
+    ['apiPort', BeaconErrorCode.INVALID_API_PORT],
+  ] as const;
+
+  for (const [field, code] of portFields) {
+    try {
+      const value = normalizePort(readable[field], field, code);
+      const expected = decoded[field];
+      if (value !== expected) {
+        errors.push(mismatch(field, expected.toString(), value.toString()));
+      }
+    } catch (error) {
+      errors.push(toValidationError(error, field));
+    }
+  }
+
+  const host = readable['host'];
+  if (typeof host !== 'string') {
     errors.push({
-      code: BeaconErrorCode.INVALID_ENDPOINT,
-      message: 'endpoint in the readable metadata must be a string',
-      field: 'endpoint',
+      code: BeaconErrorCode.INVALID_HOST,
+      message: 'host in the readable metadata must be a string',
+      field: 'host',
     });
-  } else if (endpoint !== decoded.endpoint) {
-    errors.push(mismatch('endpoint', decoded.endpoint, endpoint));
+  } else if (host !== decoded.host) {
+    errors.push(mismatch('host', decoded.host, host));
   }
 
   return errors;
