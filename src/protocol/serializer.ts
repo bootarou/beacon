@@ -3,7 +3,6 @@ import { utf8Encode, writeUint16LE, writeUint64LE } from '../utils/bytes.js';
 import { BeaconErrorCode } from '../errors.js';
 import {
   API_SCHEME_CODES,
-  BEACON_FIXED_SIZE,
   BEACON_MAGIC,
   BEACON_VERSION_V1,
   HASH_SIZE,
@@ -11,13 +10,16 @@ import {
   OFFSET_BLOCK_TIMESTAMP,
   OFFSET_GENERATION_HASH,
   OFFSET_HEIGHT,
-  OFFSET_HOST,
-  OFFSET_HOST_LENGTH,
   OFFSET_MAGIC,
   OFFSET_MAIN_PUBLIC_KEY,
+  OFFSET_P2P_HOST,
+  OFFSET_P2P_HOST_LENGTH,
   OFFSET_TRANSPORT_PUBLIC_KEY,
   OFFSET_VERSION,
   PUBLIC_KEY_SIZE,
+  beaconPayloadSize,
+  offsetOfApiHost,
+  offsetOfApiHostLength,
   offsetOfApiPort,
   offsetOfApiScheme,
   offsetOfP2pPort,
@@ -28,34 +30,40 @@ import type { BeaconPayloadV1, BeaconPayloadV1Input } from './types.js';
 /**
  * Produces the canonical Beacon Payload v1 binary.
  *
- * Layout (little-endian integers, UTF-8 host):
+ * Layout (little-endian integers, UTF-8 hosts):
  *
  * ```text
- * 0      4   magic "BNLB"
- * 4      1   version (0x01)
- * 5      32  generationHash
- * 37     32  transportPublicKey
- * 69     32  mainPublicKey
- * 101    8   height              (uint64 LE)
- * 109    32  blockHash
- * 141    8   blockTimestamp      (uint64 LE)
- * 149    2   hostLength          (uint16 LE, UTF-8 byte length = N)
- * 151    N   host                (UTF-8, no port)
- * 151+N  2   p2pPort             (uint16 LE)
- * 153+N  2   apiPort             (uint16 LE)
- * 155+N  1   apiScheme           (uint8: 0x00 http, 0x01 https)
- * total = 156 + N
+ * 0         4   magic "BNLB"
+ * 4         1   version (0x01)
+ * 5         32  generationHash
+ * 37        32  transportPublicKey
+ * 69        32  mainPublicKey
+ * 101       8   height              (uint64 LE)
+ * 109       32  blockHash
+ * 141       8   blockTimestamp      (uint64 LE)
+ * 149       2   p2pHostLength       (uint16 LE, UTF-8 byte length = P)
+ * 151       P   p2pHost             (UTF-8, no port)
+ * 151+P     2   p2pPort             (uint16 LE)
+ * 153+P     2   apiHostLength       (uint16 LE, UTF-8 byte length = A)
+ * 155+P     A   apiHost             (UTF-8, no port)
+ * 155+P+A   2   apiPort             (uint16 LE)
+ * 157+P+A   1   apiScheme           (uint8: 0x00 http, 0x01 https)
+ * total = 158 + P + A
  * ```
  *
- * This byte string is the only thing that is hashed and signed, so `host`,
- * `p2pPort`, `apiPort` and `apiScheme` are all covered by the signature.
+ * Each endpoint is one contiguous run - host length, host, port - so the two
+ * are never interleaved and a reader walks them in order.
+ *
+ * This byte string is the only thing that is hashed and signed, so both hosts,
+ * both ports and `apiScheme` are all covered by the signature.
  */
 export function serializeBeaconPayload(
   payload: BeaconPayloadV1 | BeaconPayloadV1Input,
 ): Uint8Array {
   const canonical = normalizeBeaconPayload(payload);
-  const hostBytes = utf8Encode(canonical.host);
-  const buffer = new Uint8Array(BEACON_FIXED_SIZE + hostBytes.length);
+  const p2pHostBytes = utf8Encode(canonical.p2pHost);
+  const apiHostBytes = utf8Encode(canonical.apiHost);
+  const buffer = new Uint8Array(beaconPayloadSize(p2pHostBytes.length, apiHostBytes.length));
 
   buffer.set(BEACON_MAGIC, OFFSET_MAGIC);
   buffer[OFFSET_VERSION] = BEACON_VERSION_V1;
@@ -98,11 +106,17 @@ export function serializeBeaconPayload(
 
   writeUint64LE(buffer, OFFSET_BLOCK_TIMESTAMP, canonical.blockTimestamp);
 
-  writeUint16LE(buffer, OFFSET_HOST_LENGTH, hostBytes.length);
-  buffer.set(hostBytes, OFFSET_HOST);
-  writeUint16LE(buffer, offsetOfP2pPort(hostBytes.length), canonical.p2pPort);
-  writeUint16LE(buffer, offsetOfApiPort(hostBytes.length), canonical.apiPort);
-  buffer[offsetOfApiScheme(hostBytes.length)] = API_SCHEME_CODES[canonical.apiScheme];
+  const p = p2pHostBytes.length;
+  const a = apiHostBytes.length;
+
+  writeUint16LE(buffer, OFFSET_P2P_HOST_LENGTH, p);
+  buffer.set(p2pHostBytes, OFFSET_P2P_HOST);
+  writeUint16LE(buffer, offsetOfP2pPort(p), canonical.p2pPort);
+
+  writeUint16LE(buffer, offsetOfApiHostLength(p), a);
+  buffer.set(apiHostBytes, offsetOfApiHost(p));
+  writeUint16LE(buffer, offsetOfApiPort(p, a), canonical.apiPort);
+  buffer[offsetOfApiScheme(p, a)] = API_SCHEME_CODES[canonical.apiScheme];
 
   return buffer;
 }

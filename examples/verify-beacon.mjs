@@ -35,7 +35,7 @@ console.log('metadataMatchesPayload:', result.metadataMatchesPayload);
 
 const beacon = decodeBeaconFile(beaconFile);
 console.log();
-// Built from the signed host / port / scheme - never assembled by hand, so the
+// Built from the signed apiHost / apiPort / apiScheme - never assembled by hand, so the
 // verifier cannot guess a scheme or forget IPv6 brackets.
 console.log('p2p endpoint      :', beaconP2pEndpoint(beacon.payload));
 console.log('api base url      :', beaconApiUrl(beacon.payload));

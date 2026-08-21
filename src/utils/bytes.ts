@@ -10,12 +10,21 @@ export function utf8Encode(value: string): Uint8Array {
   return utf8Encoder.encode(value);
 }
 
-/** Decodes UTF-8 bytes, rejecting malformed sequences. */
-export function utf8Decode(bytes: Uint8Array, field = 'host'): string {
+/**
+ * Decodes UTF-8 bytes, rejecting malformed sequences.
+ *
+ * `code` is supplied by the caller so a bad byte sequence is reported against
+ * the field it came from - `p2pHost` and `apiHost` have separate error codes.
+ */
+export function utf8Decode(
+  bytes: Uint8Array,
+  field = 'host',
+  code: BeaconErrorCode = BeaconErrorCode.INVALID_PACKAGE_FORMAT,
+): string {
   try {
     return utf8Decoder.decode(bytes);
   } catch {
-    throw new BeaconError(BeaconErrorCode.INVALID_HOST, `${field} is not valid UTF-8`, { field });
+    throw new BeaconError(code, `${field} is not valid UTF-8`, { field });
   }
 }
 

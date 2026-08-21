@@ -45,6 +45,16 @@ export const API_SCHEME_SIZE = 1;
 export const SIGNATURE_SIZE = 64;
 
 // --- canonical offsets -----------------------------------------------------
+//
+// A Beacon carries two endpoints, and each one is laid out as its own
+// contiguous run so that reading it never requires jumping over the other:
+//
+//   p2pHostLength | p2pHost | p2pPort
+//   apiHostLength | apiHost | apiPort | apiScheme
+//
+// Both hosts are variable length, so everything after `p2pHostLength` has to be
+// located by walking forward. The `offsetOf*` helpers below are the only
+// supported way to do that; do not hand-compute these offsets.
 
 export const OFFSET_MAGIC = 0;
 export const OFFSET_VERSION = 4;
@@ -54,38 +64,49 @@ export const OFFSET_MAIN_PUBLIC_KEY = 69;
 export const OFFSET_HEIGHT = 101;
 export const OFFSET_BLOCK_HASH = 109;
 export const OFFSET_BLOCK_TIMESTAMP = 141;
-export const OFFSET_HOST_LENGTH = 149;
-export const OFFSET_HOST = 151;
+export const OFFSET_P2P_HOST_LENGTH = 149;
+export const OFFSET_P2P_HOST = 151;
 
-/** Fixed-size part that precedes the host bytes. */
-export const BEACON_HEADER_SIZE = OFFSET_HOST; // 151
+/** Fixed-size part that precedes the first variable-length field. */
+export const BEACON_HEADER_SIZE = OFFSET_P2P_HOST; // 151
 
-/** Fixed-size part that follows the host bytes: p2pPort + apiPort + apiScheme. */
-export const BEACON_TRAILER_SIZE = PORT_SIZE * 2 + API_SCHEME_SIZE; // 5
+/**
+ * Every byte that is not one of the two host strings:
+ * header + p2pPort + apiHostLength + apiPort + apiScheme.
+ *
+ * Total payload = this + p2pHostLength + apiHostLength.
+ */
+export const BEACON_FIXED_SIZE =
+  BEACON_HEADER_SIZE + PORT_SIZE + HOST_LENGTH_SIZE + PORT_SIZE + API_SCHEME_SIZE; // 158
 
-/** Everything except the host bytes. Total payload = this + hostLength. */
-export const BEACON_FIXED_SIZE = BEACON_HEADER_SIZE + BEACON_TRAILER_SIZE; // 156
-
-/** `p2pPort` offset, relative to the start of the trailer. */
-export const TRAILER_OFFSET_P2P_PORT = 0;
-/** `apiPort` offset, relative to the start of the trailer. */
-export const TRAILER_OFFSET_API_PORT = PORT_SIZE;
-/** `apiScheme` offset, relative to the start of the trailer. */
-export const TRAILER_OFFSET_API_SCHEME = PORT_SIZE * 2;
-
-/** Absolute offset of `p2pPort` for a payload whose host is `hostLength` bytes. */
-export function offsetOfP2pPort(hostLength: number): number {
-  return OFFSET_HOST + hostLength + TRAILER_OFFSET_P2P_PORT;
+/** Absolute offset of `p2pPort`. */
+export function offsetOfP2pPort(p2pHostLength: number): number {
+  return OFFSET_P2P_HOST + p2pHostLength;
 }
 
-/** Absolute offset of `apiPort` for a payload whose host is `hostLength` bytes. */
-export function offsetOfApiPort(hostLength: number): number {
-  return OFFSET_HOST + hostLength + TRAILER_OFFSET_API_PORT;
+/** Absolute offset of `apiHostLength`. */
+export function offsetOfApiHostLength(p2pHostLength: number): number {
+  return offsetOfP2pPort(p2pHostLength) + PORT_SIZE;
 }
 
-/** Absolute offset of `apiScheme` for a payload whose host is `hostLength` bytes. */
-export function offsetOfApiScheme(hostLength: number): number {
-  return OFFSET_HOST + hostLength + TRAILER_OFFSET_API_SCHEME;
+/** Absolute offset of `apiHost`. */
+export function offsetOfApiHost(p2pHostLength: number): number {
+  return offsetOfApiHostLength(p2pHostLength) + HOST_LENGTH_SIZE;
+}
+
+/** Absolute offset of `apiPort`. */
+export function offsetOfApiPort(p2pHostLength: number, apiHostLength: number): number {
+  return offsetOfApiHost(p2pHostLength) + apiHostLength;
+}
+
+/** Absolute offset of `apiScheme`. */
+export function offsetOfApiScheme(p2pHostLength: number, apiHostLength: number): number {
+  return offsetOfApiPort(p2pHostLength, apiHostLength) + PORT_SIZE;
+}
+
+/** Total canonical payload size for the two declared host lengths. */
+export function beaconPayloadSize(p2pHostLength: number, apiHostLength: number): number {
+  return BEACON_FIXED_SIZE + p2pHostLength + apiHostLength;
 }
 
 // --- value limits ----------------------------------------------------------
@@ -97,7 +118,8 @@ export const UINT64_MAX = 18446744073709551615n; // 2n ** 64n - 1n
 export const UINT16_MAX = 65535;
 
 /**
- * Protocol limit for the UTF-8 byte length of `host`.
+ * Protocol limit for the UTF-8 byte length of `p2pHost` and of `apiHost`.
+ * The limit applies to each host independently.
  *
  * A DNS name is at most 253 bytes and an IPv6 literal at most 45; 512 leaves
  * head-room for internationalized names and future transports while keeping a
@@ -106,7 +128,7 @@ export const UINT16_MAX = 65535;
  */
 export const MAX_HOST_BYTE_LENGTH = 512;
 
-/** Host must not be empty. */
+/** Neither host may be empty. */
 export const MIN_HOST_BYTE_LENGTH = 1;
 
 /**
@@ -121,11 +143,11 @@ export const MIN_PORT = 1;
 /** Highest port number a Beacon may declare. */
 export const MAX_PORT = UINT16_MAX;
 
-/** Smallest legal canonical payload (1-byte host). */
-export const MIN_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MIN_HOST_BYTE_LENGTH; // 157
+/** Smallest legal canonical payload (both hosts 1 byte). */
+export const MIN_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MIN_HOST_BYTE_LENGTH * 2; // 160
 
-/** Largest legal canonical payload. */
-export const MAX_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH; // 668
+/** Largest legal canonical payload (both hosts at the limit). */
+export const MAX_PAYLOAD_SIZE = BEACON_FIXED_SIZE + MAX_HOST_BYTE_LENGTH * 2; // 1182
 
 /**
  * Wire codes for `apiScheme`.

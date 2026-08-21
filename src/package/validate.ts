@@ -118,15 +118,22 @@ export function compareReadablePayload(
     errors.push(toValidationError(error, 'apiScheme'));
   }
 
-  const host = readable['host'];
-  if (typeof host !== 'string') {
-    errors.push({
-      code: BeaconErrorCode.INVALID_HOST,
-      message: 'host in the readable metadata must be a string',
-      field: 'host',
-    });
-  } else if (host !== decoded.host) {
-    errors.push(mismatch('host', decoded.host, host));
+  const hostFields = [
+    ['p2pHost', BeaconErrorCode.INVALID_P2P_HOST],
+    ['apiHost', BeaconErrorCode.INVALID_API_HOST],
+  ] as const;
+
+  for (const [field, code] of hostFields) {
+    const value = readable[field];
+    if (typeof value !== 'string') {
+      errors.push({
+        code,
+        message: `${field} in the readable metadata must be a string`,
+        field,
+      });
+    } else if (value !== decoded[field]) {
+      errors.push(mismatch(field, decoded[field], value));
+    }
   }
 
   return errors;

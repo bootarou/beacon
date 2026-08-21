@@ -57,8 +57,9 @@ export function encodeBeaconFile(pkg: BeaconPackageV1): BeaconFileV1 {
       mainPublicKey: payload.mainPublicKey,
     },
     node: {
-      host: payload.host,
+      p2pHost: payload.p2pHost,
       p2pPort: payload.p2pPort,
+      apiHost: payload.apiHost,
       apiPort: payload.apiPort,
       apiScheme: payload.apiScheme,
       transportPublicKey: payload.transportPublicKey,

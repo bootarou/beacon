@@ -25,14 +25,16 @@ Beacon は、稼働している Symbol/Catapult 系ノードが署名した宣�
 | どの Network に属しているか | `generationHash` |
 | どの Node Identity を持つか | `transportPublicKey` |
 | どの Main Key に関連付いているか | `mainPublicKey` |
-| どこで動作すると宣言しているか | `host`, `p2pPort` |
-| どこでチェーン状態を確認できるか | `host`, `apiPort`, `apiScheme` |
+| どこで動作すると宣言しているか | `p2pHost`, `p2pPort` |
+| どこでチェーン状態を確認できるか | `apiHost`, `apiPort`, `apiScheme` |
 | どの Block State を観測したか | `height`, `blockHash`, `blockTimestamp` |
 
-Beacon は 1 つの host に対して **2 つの接続先** を宣言します。`host:p2pPort` は
+Beacon は **独立した 2 つの接続先** を宣言します。`p2pHost:p2pPort` は
 `transportPublicKey` の Node Identity が動作していると主張する P2P 接続先、
-`apiScheme://host:apiPort` は検証者がそのノードのチェーン状態（Block 情報）を
-読み取るための REST API 接続先です。scheme を宣言に含めることで、検証者が http と
+`apiScheme://apiHost:apiPort` は検証者がそのノードのチェーン状態（Block 情報）を
+読み取るための REST API 接続先です。host を 2 つに分けているのは、Cloudflare
+トンネル・リバースプロキシ・ゲートウェイ経由で REST API だけ別 FQDN になる構成が
+珍しくないためです。両方に同じ値を入れるのが通常のケースです。scheme を宣言に含めることで、検証者が http と
 https を推測する必要がなくなります — 推測こそがミスマッチの原因です。
 `mainPublicKey` は関連情報 — ノードとその運営に関わる主体を結び付け、複数ノードを
 まとめるための Identity 情報 — であり、署名には使いません。
@@ -43,7 +45,7 @@ https を推測する必要がなくなります — 推測こそがミスマッ
 
 有効な Beacon が証明するのは次の 1 点だけです。*「この Transport Private Key の
 保持者が、まさにこの内容に署名した」*。いずれかの Port でノードが到達可能である
-こと、host の申告が正しいこと、その Block が実在することは証明しません。それらは
+こと、いずれかの host の申告が正しいこと、その Block が実在することは証明しません。それらは
 オンライン検証であり、この SDK ではなく BNL / BEYOND 側のアダプタの担当です。
 
 ---
@@ -117,8 +119,9 @@ interface BeaconPayloadV1 {
   height: bigint;             // uint64
   blockHash: string;          // 64 桁 HEX
   blockTimestamp: bigint;     // uint64
-  host: string;               // UTF-8、1〜512 bytes、port を含まない
+  p2pHost: string;            // UTF-8、1〜512 bytes、port を含まない
   p2pPort: number;            // uint16、1〜65535
+  apiHost: string;            // UTF-8、1〜512 bytes、port を含まない
   apiPort: number;            // uint16、1〜65535
   apiScheme: 'http' | 'https';
 }
@@ -145,16 +148,19 @@ Offset   Size   Field
 101      8      height           (uint64 LE)
 109      32     blockHash
 141      8      blockTimestamp   (uint64 LE)
-149      2      hostLength       (uint16 LE、UTF-8 byte 数 = N)
-151      N      host             (UTF-8、port を含まない)
-151+N    2      p2pPort          (uint16 LE)
-153+N    2      apiPort          (uint16 LE)
-155+N    1      apiScheme        (uint8: 00 http, 01 https)
+149      2      p2pHostLength    (uint16 LE、UTF-8 byte 数 = P)
+151      P      p2pHost          (UTF-8、port を含まない)
+151+P    2      p2pPort          (uint16 LE)
+153+P    2      apiHostLength    (uint16 LE、UTF-8 byte 数 = A)
+155+P    A      apiHost          (UTF-8、port を含まない)
+155+P+A  2      apiPort          (uint16 LE)
+157+P+A  1      apiScheme        (uint8: 00 http, 01 https)
 --------------------------------------
-Total = 156 + N
+Total = 158 + P + A
 ```
 
-`hostLength` は文字数ではなく **UTF-8 の byte 数** です。Hash は magic、version、
+各接続先は「長さ・host・port」が連続した 1 つのまとまりとして並ぶため、パーサは前から
+順に読み進めます。長さ prefix は文字数ではなく **UTF-8 の byte 数** です。Hash は magic、version、
 両方の Port、そして scheme を含むバイナリ全体を対象とするため、いずれかを書き換えれば
 — `https` から `http` への降格を含めて — 署名検証は失敗します。
 
@@ -181,7 +187,8 @@ const beacon = await createBeaconPackage(
     height: 12345678n,
     blockHash: '6E9E8B...D7E8',
     blockTimestamp: 1234567890123n,
-    host: 'node.example.com',
+    p2pHost: 'node.example.com',
+    apiHost: 'node.example.com',
     p2pPort: 7900,
     apiPort: 3000,
     apiScheme: 'https',
@@ -246,7 +253,7 @@ if (result.valid) {
 ```
 
 接続先は手で連結せず `beaconApiUrl` / `beaconP2pEndpoint` で組み立ててください。
-署名済みの scheme を適用し、IPv6 host にブラケットを付けます
+URL には `apiHost` を使い、署名済みの scheme を適用し、IPv6 host にブラケットを付けます
 （`https://[2001:db8::1]:3001`）。この 2 点が、誤った宛先へ接続してしまう典型的な
 原因だからです。
 
@@ -286,7 +293,8 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
   "network":  { "generationHash": "57F7DA...B2D6" },
   "operator": { "mainPublicKey": "86B114...CF71" },
   "node": {
-    "host": "node.example.com",
+    "p2pHost": "node.example.com",
+    "apiHost": "node.example.com",
     "p2pPort": 7900,
     "apiPort": 3000,
     "apiScheme": "http",
@@ -300,7 +308,7 @@ JSON の編集はメタデータ比較で検出され、編集後の JSON に合
 
 `height` と `timestamp` は decimal **string** です（JSON では uint64 を欠損なく
 表現できないため）。`p2pPort` と `apiPort` は JSON の **number**、`apiScheme` は
-`"http"` または `"https"` です。`host` に port と scheme は含めません。IPv6 は
+`"http"` または `"https"` です。いずれの host にも port と scheme は含めません。IPv6 は
 ブラケットなしの `2001:db8::1` 形式で記述します。
 
 ---
@@ -403,7 +411,7 @@ npm run verify:all
 - 全 Vector の round-trip 一致
 - 凍結された Test Vector の再現（hex、hash、signature、file）
 - **Payload の全バイトに対する 1 ビット反転**。そのすべてが無効になること
-- magic、version、各フィールド（`host`・`p2pPort`・`apiPort`・`apiScheme` を含む）、
+- magic、version、各フィールド（両方の host・`p2pPort`・`apiPort`・`apiScheme` を含む）、
   hash、signature、JSON メタデータ単独、切断した Payload、末尾にデータを追加した
   Payload の改変
 - 受理すべき host の形（IPv4、FQDN、ブラケットなし IPv6、zone id 付き IPv6、
@@ -417,6 +425,7 @@ npm run verify:all
 
 [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) には 5 つの固定ケース
 （FQDN host、IPv4、ブラケットなし IPv6、uint64 と Port の境界値、マルチバイト host、
+P2P と REST が別ホストのケース、
 https API）が含まれ、それぞれ期待値
 として `payloadHex`、`payloadHash`、`signature`、Beacon File を持ちます。これは
 実装間の契約です。BNL と BEYOND はこれを完全に再現できなければなりません。
@@ -443,7 +452,7 @@ npm run example:verify   # Beacon File をオフライン検証し、続けて�
 BNL は Beacon の **生成側** です。接続ポイント:
 
 1. 自ノードから `generationHash`、`height`、`blockHash`、`blockTimestamp` を取得
-   （`/chain/info`、`/blocks/{height}`、`/node/info`）し、`host`・`p2pPort`・
+   （`/chain/info`、`/blocks/{height}`、`/node/info`）し、`p2pHost`・`apiHost`・`p2pPort`・
    `apiPort`・`apiScheme` をノード設定から読み取る。これは BNL 側のアダプタの
    担当であり、この SDK は行いません。
 2. ノードの Transport Key を `BeaconSigner` でラップする。symbol-bootstrap が
@@ -463,7 +472,7 @@ BEYOND は Beacon の **検証側** です。接続ポイント:
    配列の code をそのまま UI に描画する。
 2. 有効と判定された後に `decodeBeaconFile(json)` で信頼できる Payload を取得する。
 3. オンライン検証はオフライン結果の上に積む BEYOND 側のアダプタで行う。
-   `host:p2pPort` に対して Transport Node Identity を確認し、
+   `p2pHost:p2pPort` に対して Transport Node Identity を確認し、
    `beaconApiUrl(payload)` の REST API から
    `generationHash`・`height`・`blockHash`・`blockTimestamp` を取得
    して照合する、という流れです。この SDK の API はその下層となるよう設計されており、

@@ -3,12 +3,12 @@ import { bytesToHex, hexToBytes } from '../utils/hex.js';
 import { bytesEqual, readUint16LE, readUint64LE, utf8Decode } from '../utils/bytes.js';
 import {
   API_SCHEME_BY_CODE,
-  BEACON_FIXED_SIZE,
   BEACON_HEADER_SIZE,
   BEACON_MAGIC,
   BEACON_MAGIC_ASCII,
   BEACON_VERSION_V1,
   HASH_SIZE,
+  HOST_LENGTH_SIZE,
   MAX_HOST_BYTE_LENGTH,
   MAX_PAYLOAD_SIZE,
   MIN_PAYLOAD_SIZE,
@@ -16,15 +16,18 @@ import {
   OFFSET_BLOCK_TIMESTAMP,
   OFFSET_GENERATION_HASH,
   OFFSET_HEIGHT,
-  OFFSET_HOST,
-  OFFSET_HOST_LENGTH,
   OFFSET_MAGIC,
   OFFSET_MAIN_PUBLIC_KEY,
+  OFFSET_P2P_HOST,
+  OFFSET_P2P_HOST_LENGTH,
   OFFSET_TRANSPORT_PUBLIC_KEY,
   OFFSET_VERSION,
   PUBLIC_KEY_SIZE,
   SUPPORTED_API_SCHEMES,
   SUPPORTED_BEACON_VERSIONS,
+  beaconPayloadSize,
+  offsetOfApiHost,
+  offsetOfApiHostLength,
   offsetOfApiPort,
   offsetOfApiScheme,
   offsetOfP2pPort,
@@ -98,32 +101,51 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     );
   }
 
-  const hostLength = readUint16LE(bytes, OFFSET_HOST_LENGTH);
+  // Both hosts are variable length, so each declared length is bounds-checked
+  // before it is used to locate the next field. A payload that declares a host
+  // longer than the buffer must fail as truncated, never read out of range.
+  const readHostLength = (
+    offset: number,
+    field: 'p2pHostLength' | 'apiHostLength',
+    code: typeof BeaconErrorCode.INVALID_P2P_HOST | typeof BeaconErrorCode.INVALID_API_HOST,
+  ): number => {
+    if (bytes.length < offset + HOST_LENGTH_SIZE) {
+      throw new BeaconError(
+        BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
+        `truncated payload: ${field} would start at offset ${offset} but only ${bytes.length} bytes are present`,
+        { field, offset, expected: offset + HOST_LENGTH_SIZE, actual: bytes.length },
+      );
+    }
+    const length = readUint16LE(bytes, offset);
+    if (length === 0) {
+      throw new BeaconError(code, `${field} must not be zero`, { field, offset });
+    }
+    if (length > MAX_HOST_BYTE_LENGTH) {
+      throw new BeaconError(
+        code,
+        `${field} ${length} exceeds the protocol maximum of ${MAX_HOST_BYTE_LENGTH}`,
+        { field, offset, expected: MAX_HOST_BYTE_LENGTH, actual: length },
+      );
+    }
+    return length;
+  };
 
-  if (hostLength === 0) {
-    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'hostLength must not be zero', {
-      field: 'hostLength',
-      offset: OFFSET_HOST_LENGTH,
-    });
-  }
-  if (hostLength > MAX_HOST_BYTE_LENGTH) {
-    throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      `hostLength ${hostLength} exceeds the protocol maximum of ${MAX_HOST_BYTE_LENGTH}`,
-      {
-        field: 'hostLength',
-        offset: OFFSET_HOST_LENGTH,
-        expected: MAX_HOST_BYTE_LENGTH,
-        actual: hostLength,
-      },
-    );
-  }
+  const p2pHostLength = readHostLength(
+    OFFSET_P2P_HOST_LENGTH,
+    'p2pHostLength',
+    BeaconErrorCode.INVALID_P2P_HOST,
+  );
+  const apiHostLength = readHostLength(
+    offsetOfApiHostLength(p2pHostLength),
+    'apiHostLength',
+    BeaconErrorCode.INVALID_API_HOST,
+  );
 
-  const expectedLength = BEACON_FIXED_SIZE + hostLength;
+  const expectedLength = beaconPayloadSize(p2pHostLength, apiHostLength);
   if (bytes.length < expectedLength) {
     throw new BeaconError(
       BeaconErrorCode.INVALID_PAYLOAD_LENGTH,
-      `truncated payload: hostLength declares ${hostLength} bytes, so ${expectedLength} bytes were expected but only ${bytes.length} are present`,
+      `truncated payload: the declared host lengths (${p2pHostLength}, ${apiHostLength}) require ${expectedLength} bytes but only ${bytes.length} are present`,
       { expected: expectedLength, actual: bytes.length },
     );
   }
@@ -135,19 +157,38 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     );
   }
 
-  const host = normalizeHost(utf8Decode(bytes.subarray(OFFSET_HOST, OFFSET_HOST + hostLength)));
+  const p2pHost = normalizeHost(
+    utf8Decode(
+      bytes.subarray(OFFSET_P2P_HOST, OFFSET_P2P_HOST + p2pHostLength),
+      'p2pHost',
+      BeaconErrorCode.INVALID_P2P_HOST,
+    ),
+    'p2pHost',
+    BeaconErrorCode.INVALID_P2P_HOST,
+  );
   const p2pPort = normalizePort(
-    readUint16LE(bytes, offsetOfP2pPort(hostLength)),
+    readUint16LE(bytes, offsetOfP2pPort(p2pHostLength)),
     'p2pPort',
     BeaconErrorCode.INVALID_P2P_PORT,
   );
+
+  const apiHostStart = offsetOfApiHost(p2pHostLength);
+  const apiHost = normalizeHost(
+    utf8Decode(
+      bytes.subarray(apiHostStart, apiHostStart + apiHostLength),
+      'apiHost',
+      BeaconErrorCode.INVALID_API_HOST,
+    ),
+    'apiHost',
+    BeaconErrorCode.INVALID_API_HOST,
+  );
   const apiPort = normalizePort(
-    readUint16LE(bytes, offsetOfApiPort(hostLength)),
+    readUint16LE(bytes, offsetOfApiPort(p2pHostLength, apiHostLength)),
     'apiPort',
     BeaconErrorCode.INVALID_API_PORT,
   );
 
-  const apiSchemeOffset = offsetOfApiScheme(hostLength);
+  const apiSchemeOffset = offsetOfApiScheme(p2pHostLength, apiHostLength);
   const apiSchemeCode = bytes[apiSchemeOffset] as number;
   const apiScheme = API_SCHEME_BY_CODE[apiSchemeCode];
   if (apiScheme === undefined) {
@@ -176,8 +217,9 @@ export function deserializeBeaconPayload(bytes: Uint8Array): BeaconPayloadV1 {
     height: readUint64LE(bytes, OFFSET_HEIGHT),
     blockHash: bytesToHex(bytes.subarray(OFFSET_BLOCK_HASH, OFFSET_BLOCK_HASH + HASH_SIZE)),
     blockTimestamp: readUint64LE(bytes, OFFSET_BLOCK_TIMESTAMP),
-    host,
+    p2pHost,
     p2pPort,
+    apiHost,
     apiPort,
     apiScheme,
   };

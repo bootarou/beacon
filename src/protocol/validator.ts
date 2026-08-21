@@ -168,9 +168,9 @@ export function normalizeApiScheme(value: unknown): BeaconApiScheme {
 }
 
 /**
- * Validates the host string.
+ * Validates one of the two host strings.
  *
- * The host is free-form UTF-8: the protocol does not resolve, parse or
+ * A host is free-form UTF-8: the protocol does not resolve, parse or
  * canonicalize it, so IPv4 literals, bare IPv6 literals, DNS names and
  * internationalized names all pass through unchanged. Only the structural
  * rules below are enforced.
@@ -184,62 +184,60 @@ export function normalizeApiScheme(value: unknown): BeaconApiScheme {
  * - exactly one `:` is rejected, because that is `host:port` and the port
  *   belongs in `p2pPort` / `apiPort`. Two or more colons is an IPv6 literal
  *   and is allowed - a valid IPv6 address always has at least two.
+ *
+ * `field` and `code` are passed in so a failure names the host that actually
+ * broke the rule instead of a generic "host".
  */
-export function normalizeHost(value: unknown): string {
+export function normalizeHost(
+  value: unknown,
+  field: 'p2pHost' | 'apiHost',
+  code: BeaconErrorCode,
+): string {
   if (typeof value !== 'string') {
-    throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      `host must be a string, received ${typeof value}`,
-      { field: 'host', actual: typeof value },
-    );
+    throw new BeaconError(code, `${field} must be a string, received ${typeof value}`, {
+      field,
+      actual: typeof value,
+    });
   }
   if (hasControlCharacter(value)) {
-    throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      'host must not contain control characters',
-      { field: 'host' },
-    );
+    throw new BeaconError(code, `${field} must not contain control characters`, { field });
   }
   if (/\s/.test(value)) {
-    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not contain whitespace', {
-      field: 'host',
-    });
+    throw new BeaconError(code, `${field} must not contain whitespace`, { field });
   }
   if (value.includes('[') || value.includes(']')) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      'host must not be bracketed; write an IPv6 address bare, e.g. 2001:db8::1',
-      { field: 'host' },
+      code,
+      `${field} must not be bracketed; write an IPv6 address bare, e.g. 2001:db8::1`,
+      { field },
     );
   }
   if (value.includes('/')) {
-    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not contain "/"', {
-      field: 'host',
-    });
+    throw new BeaconError(code, `${field} must not contain "/"`, { field });
   }
 
   const colons = value.split(':').length - 1;
   if (colons === 1) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      'host must not include a port; use p2pPort and apiPort',
-      { field: 'host', actual: value },
+      code,
+      `${field} must not include a port; use p2pPort and apiPort`,
+      { field, actual: value },
     );
   }
 
   const byteLength = utf8Encode(value).length;
   if (byteLength < MIN_HOST_BYTE_LENGTH) {
-    throw new BeaconError(BeaconErrorCode.INVALID_HOST, 'host must not be empty', {
-      field: 'host',
+    throw new BeaconError(code, `${field} must not be empty`, {
+      field,
       expected: MIN_HOST_BYTE_LENGTH,
       actual: byteLength,
     });
   }
   if (byteLength > MAX_HOST_BYTE_LENGTH) {
     throw new BeaconError(
-      BeaconErrorCode.INVALID_HOST,
-      `host exceeds ${MAX_HOST_BYTE_LENGTH} UTF-8 bytes (received ${byteLength})`,
-      { field: 'host', expected: MAX_HOST_BYTE_LENGTH, actual: byteLength },
+      code,
+      `${field} exceeds ${MAX_HOST_BYTE_LENGTH} UTF-8 bytes (received ${byteLength})`,
+      { field, expected: MAX_HOST_BYTE_LENGTH, actual: byteLength },
     );
   }
   return value;
@@ -284,8 +282,9 @@ export function normalizeBeaconPayload(
       'blockTimestamp',
       BeaconErrorCode.INVALID_TIMESTAMP,
     ),
-    host: normalizeHost(input.host),
+    p2pHost: normalizeHost(input.p2pHost, 'p2pHost', BeaconErrorCode.INVALID_P2P_HOST),
     p2pPort: normalizePort(input.p2pPort, 'p2pPort', BeaconErrorCode.INVALID_P2P_PORT),
+    apiHost: normalizeHost(input.apiHost, 'apiHost', BeaconErrorCode.INVALID_API_HOST),
     apiPort: normalizePort(input.apiPort, 'apiPort', BeaconErrorCode.INVALID_API_PORT),
     apiScheme: normalizeApiScheme(input.apiScheme),
   };

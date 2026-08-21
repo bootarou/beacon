@@ -27,6 +27,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run build:esm && npm run build:types && node scripts/fixup-dist.mjs",
+    "prepare": "npm run build",
     "build:esm": "tsc -p tsconfig.esm.json",
     "build:types": "tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

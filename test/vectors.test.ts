@@ -45,7 +45,7 @@ describe('fixed test vectors', () => {
       it('serializes to the fixed payloadHex', () => {
         expect(serializeBeaconPayloadToHex(payload)).toBe(testCase.expected.payloadHex);
         expect(testCase.expected.payloadHex.length / 2).toBe(
-          BEACON_FIXED_SIZE + testCase.hostByteLength,
+          BEACON_FIXED_SIZE + testCase.p2pHostByteLength + testCase.apiHostByteLength,
         );
         expect(testCase.expected.payloadHex.length / 2).toBe(testCase.payloadByteLength);
       });

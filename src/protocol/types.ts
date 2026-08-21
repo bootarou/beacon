@@ -40,17 +40,30 @@ export interface BeaconPayloadV1 {
   /** Observed block timestamp, unsigned 64-bit (chain time). */
   blockTimestamp: bigint;
   /**
-   * Host the node declares, without a port: an IPv4 literal, a bare IPv6
-   * literal (no brackets), or a DNS name. UTF-8, 1..512 bytes.
+   * Host at which the node declares its P2P endpoint, without a port: an IPv4
+   * literal, a bare IPv6 literal (no brackets), or a DNS name. UTF-8, 1..512
+   * bytes.
+   *
+   * This is a declaration, not proof of address ownership. What the signature
+   * establishes is that the holder of `transportPublicKey` is the one making
+   * the claim.
    */
-  host: string;
+  p2pHost: string;
   /**
-   * P2P / transport port. Together with `host` this is the endpoint at which
+   * P2P / transport port. Together with `p2pHost` this is the endpoint at which
    * the identity in `transportPublicKey` claims to operate. 1..65535.
    */
   p2pPort: number;
   /**
-   * REST API port. Together with `host` and `apiScheme` this is where a
+   * Host of the REST API, without a port.
+   *
+   * Usually the same as `p2pHost`, but kept separate because a Cloudflare
+   * tunnel, reverse proxy or gateway routinely puts the REST API on a different
+   * FQDN from the P2P port.
+   */
+  apiHost: string;
+  /**
+   * REST API port. Together with `apiHost` and `apiScheme` this is where a
    * verifier can read the node's chain state to check the block fields above.
    * 1..65535.
    */
@@ -76,8 +89,9 @@ export interface BeaconPayloadV1Input {
   height: bigint | number | string;
   blockHash: string;
   blockTimestamp: bigint | number | string;
-  host: string;
+  p2pHost: string;
   p2pPort: number | string;
+  apiHost: string;
   apiPort: number | string;
   /** Case-insensitive: `HTTPS` is accepted and normalized to `https`. */
   apiScheme: BeaconApiScheme | string;
@@ -112,10 +126,12 @@ export interface BeaconFileV1 {
     mainPublicKey: string;
   };
   node: {
-    /** Host without a port. */
-    host: string;
+    /** P2P host without a port. */
+    p2pHost: string;
     /** P2P / transport port, JSON number. */
     p2pPort: number;
+    /** REST API host without a port. May differ from `p2pHost`. */
+    apiHost: string;
     /** REST API port, JSON number. */
     apiPort: number;
     /** REST API scheme, lower-case `http` or `https`. */

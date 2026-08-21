@@ -40,7 +40,12 @@ describe('beaconApiUrl', () => {
       const payload = toPayload(testCase);
       const url = new URL(beaconApiUrl(payload));
       expect(url.protocol, testCase.name).toBe(`${payload.apiScheme}:`);
-      expect(url.port, testCase.name).toBe(String(payload.apiPort));
+      // WHATWG URL omits the port when it is the scheme's default (443/https,
+      // 80/http), so compare against that rule rather than the raw number.
+      const isDefaultPort =
+        (payload.apiScheme === 'https' && payload.apiPort === 443) ||
+        (payload.apiScheme === 'http' && payload.apiPort === 80);
+      expect(url.port, testCase.name).toBe(isDefaultPort ? '' : String(payload.apiPort));
     }
   });
 
@@ -50,21 +55,29 @@ describe('beaconApiUrl', () => {
   });
 
   it('rejects a payload the protocol would not accept', () => {
-    expect(() => beaconApiUrl({ host: 'a', apiPort: 0, apiScheme: 'http' })).toThrowError(
+    expect(() => beaconApiUrl({ apiHost: 'a', apiPort: 0, apiScheme: 'http' })).toThrowError(
       BeaconError,
     );
     expect(() =>
-      beaconApiUrl({ host: 'a', apiPort: 3000, apiScheme: 'ftp' as 'http' }),
+      beaconApiUrl({ apiHost: 'a', apiPort: 3000, apiScheme: 'ftp' as 'http' }),
     ).toThrowError(
       expect.objectContaining({ code: BeaconErrorCode.INVALID_API_SCHEME }) as unknown as Error,
     );
     expect(() =>
-      beaconApiUrl({ host: 'node.example.com:3000', apiPort: 3000, apiScheme: 'http' }),
+      beaconApiUrl({ apiHost: 'node.example.com:3000', apiPort: 3000, apiScheme: 'http' }),
     ).toThrowError(BeaconError);
   });
 });
 
 describe('beaconP2pEndpoint', () => {
+  it('uses apiHost for the REST URL and p2pHost for the P2P endpoint', () => {
+    // The whole point of the two-host layout: a Beacon whose REST API is
+    // published on a different FQDN from the P2P port must not mix them up.
+    const split = toPayload(vectorCase('split-endpoints'));
+    expect(beaconApiUrl(split)).toBe('https://node.example.com:443');
+    expect(beaconP2pEndpoint(split)).toBe('203.0.113.10:7900');
+  });
+
   it('formats host:port without a scheme', () => {
     expect(beaconP2pEndpoint(toPayload(vectorCase('primary')))).toBe('node.example.com:7900');
     expect(beaconP2pEndpoint(toPayload(vectorCase('ipv6-host')))).toBe('[2001:db8::1]:7900');

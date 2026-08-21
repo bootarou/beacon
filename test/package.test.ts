@@ -81,7 +81,8 @@ describe('createBeaconPackage', () => {
         height: primaryCase.payload.height,
         blockHash: primaryCase.payload.blockHash.toLowerCase(),
         blockTimestamp: Number(primaryCase.payload.blockTimestamp),
-        host: primaryCase.payload.host,
+        p2pHost: primaryCase.payload.p2pHost,
+        apiHost: primaryCase.payload.apiHost,
         p2pPort: String(primaryCase.payload.p2pPort),
         apiPort: String(primaryCase.payload.apiPort),
         apiScheme: primaryCase.payload.apiScheme.toUpperCase(),
@@ -158,12 +159,19 @@ describe('parseBeaconPackage', () => {
   it('rebuilds the payload from payloadHex, ignoring supplied metadata', () => {
     const pkg = parseBeaconPackage({
       version: 1,
-      payload: { host: 'lies.example', p2pPort: 1, apiPort: 2, apiScheme: 'https' },
+      payload: {
+        p2pHost: 'lies.example',
+        apiHost: 'lies.example',
+        p2pPort: 1,
+        apiPort: 2,
+        apiScheme: 'https',
+      },
       payloadHex: primaryCase.expected.payloadHex,
       payloadHash: primaryCase.expected.payloadHash,
       signature: primaryCase.expected.signature,
     });
-    expect(pkg.payload.host).toBe(primaryCase.payload.host);
+    expect(pkg.payload.p2pHost).toBe(primaryCase.payload.p2pHost);
+    expect(pkg.payload.apiHost).toBe(primaryCase.payload.apiHost);
     expect(pkg.payload.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(pkg.payload.apiPort).toBe(primaryCase.payload.apiPort);
     expect(pkg.payload.apiScheme).toBe(primaryCase.payload.apiScheme);
@@ -193,7 +201,8 @@ describe('Beacon File', () => {
     expect(file.version).toBe(1);
     expect(file.block.height).toBe(primaryCase.payload.height);
     expect(file.block.timestamp).toBe(primaryCase.payload.blockTimestamp);
-    expect(file.node.host).toBe(primaryCase.payload.host);
+    expect(file.node.p2pHost).toBe(primaryCase.payload.p2pHost);
+    expect(file.node.apiHost).toBe(primaryCase.payload.apiHost);
     expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(file.node.apiPort).toBe(primaryCase.payload.apiPort);
     expect(file.node.apiScheme).toBe(primaryCase.payload.apiScheme);
@@ -229,7 +238,8 @@ describe('Beacon File', () => {
       ...pkg,
       payload: {
         ...pkg.payload,
-        host: 'attacker.example',
+        p2pHost: 'attacker.example',
+        apiHost: 'attacker.example',
         p2pPort: 1,
         apiScheme: 'https' as const,
         height: 1n,
@@ -237,7 +247,8 @@ describe('Beacon File', () => {
     };
     const file = encodeBeaconFile(forged);
 
-    expect(file.node.host).toBe(primaryCase.payload.host);
+    expect(file.node.p2pHost).toBe(primaryCase.payload.p2pHost);
+    expect(file.node.apiHost).toBe(primaryCase.payload.apiHost);
     expect(file.node.p2pPort).toBe(primaryCase.payload.p2pPort);
     expect(file.node.apiScheme).toBe(primaryCase.payload.apiScheme);
     expect(file.block.height).toBe(primaryCase.payload.height);
@@ -262,11 +273,12 @@ describe('Beacon File', () => {
 
   it('can skip validation only when explicitly asked', () => {
     const file = clone(primaryCase.beaconFile);
-    file.node.host = 'tampered.example';
+    file.node.p2pHost = 'tampered.example';
 
     expect(() => decodeBeaconFile(file)).toThrowError(BeaconError);
     const pkg = decodeBeaconFile(file, { validate: false });
-    expect(pkg.payload.host).toBe(primaryCase.payload.host);
+    expect(pkg.payload.p2pHost).toBe(primaryCase.payload.p2pHost);
+    expect(pkg.payload.apiHost).toBe(primaryCase.payload.apiHost);
   });
 });
 
@@ -304,7 +316,8 @@ describe('strict helpers', () => {
 
   it('isValidBeaconPayload answers without throwing', () => {
     expect(isValidBeaconPayload(payload)).toBe(true);
-    expect(isValidBeaconPayload({ ...payload, host: '' })).toBe(false);
+    expect(isValidBeaconPayload({ ...payload, p2pHost: '' })).toBe(false);
+    expect(isValidBeaconPayload({ ...payload, apiHost: '' })).toBe(false);
     expect(isValidBeaconPayload({ ...payload, p2pPort: 0 })).toBe(false);
     expect(isValidBeaconPayload({ ...payload, apiScheme: 'ftp' })).toBe(false);
     expect(isValidBeaconPayload(null)).toBe(false);
