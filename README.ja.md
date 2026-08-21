@@ -12,6 +12,9 @@ REST クライアント、Blockchain クライアントのいずれにも依存�
 使用しますが、どちらの統合コードもここには含まれません。
 
 - プロトコル仕様: [`docs/beacon-protocol-v1.md`](docs/beacon-protocol-v1.md) — 正式仕様
+- オンチェーンへの置き方: [`docs/beacon-discovery-anchor-v1.md`](docs/beacon-discovery-anchor-v1.md)
+  — Beacon Registry の自己宣言と、検証済み Beacon 1件の記録方法
+  （Discovery / Anchor Metadata v1）
 - 固定 Test Vector: [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) — 凍結済み
 
 ---

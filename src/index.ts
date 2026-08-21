@@ -163,6 +163,55 @@ export {
 } from './file/decode.js';
 
 // --- utilities ------------------------------------------------------------
+// --- discovery / anchor metadata (v1) --------------------------------------
+// How Beacons are placed on a chain: a registry declares itself with a
+// discovery record, and each verified Beacon becomes one anchor record under
+// a key derived from its payload hash. See docs/beacon-discovery-anchor-v1.md.
+export {
+  BEACON_ANCHOR_LOGICAL_KEY_PREFIX,
+  BEACON_ANCHOR_PROTOCOL,
+  BEACON_ANCHOR_VERSION_V1,
+  BEACON_DISCOVERY_LOGICAL_KEY,
+  BEACON_DISCOVERY_PROTOCOL,
+  BEACON_DISCOVERY_VERSION_V1,
+  MAX_METADATA_JSON_BYTES,
+  SCOPED_METADATA_KEY_HEX_LENGTH,
+  SYMBOL_METADATA_VALUE_MAX_BYTES,
+} from './metadata/constants.js';
+export type {
+  BeaconAnchorValidationResult,
+  BeaconAnchorValueV1,
+  BeaconDiscoveryValidationResult,
+  BeaconDiscoveryValueV1,
+  BeaconMetadataPlacement,
+} from './metadata/types.js';
+export {
+  beaconAnchorLogicalKey,
+  beaconDiscoveryLogicalKey,
+  beaconMetadataKeyToHex,
+  getBeaconAnchorMetadataKey,
+  getBeaconAnchorMetadataKeyHex,
+  getBeaconDiscoveryMetadataKey,
+  getBeaconDiscoveryMetadataKeyHex,
+  normalizeScopedMetadataKey,
+} from './metadata/keys.js';
+export {
+  beaconDiscoveryValue,
+  encodeBeaconDiscoveryValue,
+  encodeBeaconDiscoveryValueBytes,
+  isBeaconDiscoveryMetadata,
+  validateBeaconDiscoveryMetadata,
+} from './metadata/discovery.js';
+export {
+  beaconAnchorValue,
+  beaconAnchorValueSize,
+  encodeBeaconAnchorValue,
+  encodeBeaconAnchorValueBytes,
+  isBeaconAnchorMetadata,
+  looksLikeBeaconAnchorValue,
+  validateBeaconAnchorMetadata,
+} from './metadata/anchor.js';
+
 export { bytesToHex, hexToBytes, isHexString, normalizeHex } from './utils/hex.js';
 export {
   bytesEqual,

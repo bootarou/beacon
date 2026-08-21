@@ -12,6 +12,9 @@ it never opens a socket. BNL will use it to *produce* Beacons; BEYOND will use
 it to *verify* them. Neither integration lives here.
 
 - Protocol specification: [`docs/beacon-protocol-v1.md`](docs/beacon-protocol-v1.md) — normative.
+- On-chain placement: [`docs/beacon-discovery-anchor-v1.md`](docs/beacon-discovery-anchor-v1.md)
+  — how a Beacon Registry declares itself and how one verified Beacon is
+  recorded against it (Discovery / Anchor Metadata v1).
 - Fixed test vectors: [`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) — frozen.
 
 ---
