@@ -431,12 +431,12 @@ Coverage includes:
 
 ### Test vectors
 
-[`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) contains five fixed
-cases (FQDN host, IPv4, bare IPv6, uint64/port boundary, multibyte host, https
-API, and split p2p/api endpoints
-API), each with its
-expected `payloadHex`, `payloadHash`, `signature` and Beacon File. They are the
-contract between implementations: BNL and BEYOND must reproduce them exactly.
+[`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) contains seven fixed
+cases: FQDN host, IPv4, bare IPv6, uint64/port boundary, multibyte host, https
+API, and one where the P2P and REST endpoints sit on different hosts. Each
+carries its expected `payloadHex`, `payloadHash`, `signature` and Beacon File.
+They are the contract between implementations: BNL and BEYOND must reproduce
+them exactly.
 
 They are **frozen**. `npm run vectors:generate` exists only for an intentional
 protocol change — never to make a failing test pass.

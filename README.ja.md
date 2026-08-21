@@ -423,12 +423,12 @@ npm run verify:all
 
 ### Test Vector
 
-[`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) には 5 つの固定ケース
-（FQDN host、IPv4、ブラケットなし IPv6、uint64 と Port の境界値、マルチバイト host、
-P2P と REST が別ホストのケース、
-https API）が含まれ、それぞれ期待値
-として `payloadHex`、`payloadHash`、`signature`、Beacon File を持ちます。これは
-実装間の契約です。BNL と BEYOND はこれを完全に再現できなければなりません。
+[`test/vectors/beacon-v1.json`](test/vectors/beacon-v1.json) には 7 つの固定ケース
+が含まれます。FQDN host、IPv4、ブラケットなし IPv6、uint64 と Port の境界値、
+マルチバイト host、https API、そして P2P と REST を別ホストに分けた構成です。
+各ケースは期待値として `payloadHex`、`payloadHash`、`signature`、Beacon File を
+持ちます。これは実装間の契約です。BNL と BEYOND はこれを完全に再現できなければ
+なりません。
 
 Vector は **凍結** されています。`npm run vectors:generate` は意図的なプロトコル
 変更のためだけに存在します。失敗するテストを通すために実行してはいけません。
